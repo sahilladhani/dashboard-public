@@ -1,0 +1,852 @@
+using System.Data;
+using Microsoft.Data.SqlClient;
+using LTGDashboard.Models;
+
+namespace LTGDashboard.Services;
+
+public class UserService : IUserService
+{
+    private readonly string _mainConnectionString;
+    private readonly string _registrationConnectionString;
+    private readonly ILogger<UserService> _logger;
+
+    public UserService(IConfiguration configuration, ILogger<UserService> logger)
+    {
+        _mainConnectionString = configuration.GetConnectionString("MainDb") 
+            ?? throw new InvalidOperationException("MainDb connection string not configured");
+        _registrationConnectionString = configuration.GetConnectionString("RegistrationDb")
+            ?? throw new InvalidOperationException("RegistrationDb connection string not configured");
+        _logger = logger;
+    }
+
+    // ==================== DASHBOARD ====================
+    public async Task<DashboardViewModel> GetDashboardCountsAsync()
+    {
+        var model = new DashboardViewModel();
+
+        try
+        {
+            using var conn = new SqlConnection(_mainConnectionString);
+            await conn.OpenAsync();
+
+            model.ActiveUsers = await GetScalarAsync(conn,
+                "SELECT COUNT(*) FROM tbl_um_user WHERE user_status = 1 AND demo = 0");
+
+            model.UnusedDemos = await GetScalarAsync(conn,
+                "SELECT COUNT(*) FROM tbl_um_user WHERE demo = 1 AND data_entered_date IS NULL");
+
+            model.ExpiredUsers = await GetScalarAsync(conn,
+                "SELECT COUNT(*) FROM tbl_um_user WHERE user_status = 0");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error getting dashboard counts");
+        }
+
+        try
+        {
+            using var regConn = new SqlConnection(_registrationConnectionString);
+            await regConn.OpenAsync();
+            model.PendingUsers = await GetScalarAsync(regConn,
+                "SELECT COUNT(*) FROM registration_online");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error getting pending user count");
+        }
+
+        return model;
+    }
+
+    private static async Task<int> GetScalarAsync(SqlConnection conn, string query)
+    {
+        using var cmd = new SqlCommand(query, conn);
+        var result = await cmd.ExecuteScalarAsync();
+        return result != null ? Convert.ToInt32(result) : 0;
+    }
+
+    // ==================== USERS ====================
+    public async Task<(List<User> Users, int TotalCount)> GetUsersAsync(
+        string mode, string? search, int page, int pageSize)
+    {
+        var users = new List<User>();
+        int totalCount = 0;
+
+        var whereClause = mode switch
+        {
+            "Current" => "u.[user_status] = 1 AND u.[data_entered_date] IS NOT NULL",
+            "Expired" => "u.[user_status] = 0",
+            "UnusedDemos" => "u.[user_status] = 1 AND u.[demo] = 1 AND u.[data_entered_date] IS NULL",
+            _ => "u.[user_status] = 1"
+        };
+
+        var searchClause = "";
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            searchClause = @" AND (
+                u.[first_name] LIKE @Search OR 
+                u.[user_name] LIKE @Search OR 
+                u.[email] LIKE @Search OR 
+                u.[CompanyName] LIKE @Search OR 
+                u.[phone] LIKE @Search)";
+        }
+
+        try
+        {
+            using var conn = new SqlConnection(_mainConnectionString);
+            await conn.OpenAsync();
+
+            // Get total count
+            var countQuery = $@"
+                SELECT COUNT(*) 
+                FROM [um_v2.1].[dbo].[tbl_um_user] u
+                WHERE {whereClause}{searchClause}";
+
+            using (var countCmd = new SqlCommand(countQuery, conn))
+            {
+                if (!string.IsNullOrWhiteSpace(search))
+                    countCmd.Parameters.AddWithValue("@Search", $"%{search}%");
+                totalCount = Convert.ToInt32(await countCmd.ExecuteScalarAsync());
+            }
+
+            // Get paged data
+            var query = $@"
+                SELECT 
+                    u.[user_id_pk], u.[first_name], u.[user_name], u.[email], u.[phone],
+                    u.[CompanyName], u.[SalespersonName], u.[data_entered_date], u.[expiry_date],
+                    u.[disabled_date], u.[user_status], u.[demo], u.[finalAmount], u.[paid_amount],
+                    ISNULL(p.[read_incometax], 0) AS read_incometax,
+                    ISNULL(p.[read_wht], 0) AS read_wht,
+                    ISNULL(p.[read_stax], 0) AS read_stax,
+                    ISNULL(p.[read_sst], 0) AS read_sst,
+                    ISNULL(p.[read_fed], 0) AS read_fed,
+                    ISNULL(p.[read_customs], 0) AS read_customs,
+                    ISNULL(p.[read_company], 0) AS read_company,
+                    ISNULL(p.[read_intellectual], 0) AS read_intellectual,
+                    ISNULL(p.[read_itr], 0) AS read_itr
+                FROM [um_v2.1].[dbo].[tbl_um_user] u
+                LEFT JOIN [um_v2.1].[dbo].[tbl_um_privilege] p 
+                    ON u.[user_id_pk] = p.[user_id_fk]
+                WHERE {whereClause}{searchClause}
+                ORDER BY u.[data_entered_date] DESC, u.[user_id_pk] DESC
+                OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY";
+
+            using var cmd = new SqlCommand(query, conn);
+            if (!string.IsNullOrWhiteSpace(search))
+                cmd.Parameters.AddWithValue("@Search", $"%{search}%");
+            cmd.Parameters.AddWithValue("@Offset", (page - 1) * pageSize);
+            cmd.Parameters.AddWithValue("@PageSize", pageSize);
+
+            using var reader = await cmd.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                users.Add(MapUser(reader));
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error getting users for mode: {Mode}", mode);
+        }
+
+        return (users, totalCount);
+    }
+
+    private static User MapUser(SqlDataReader reader)
+    {
+        return new User
+        {
+            UserId = Convert.ToInt32(reader["user_id_pk"]),
+            FirstName = reader["first_name"]?.ToString() ?? "",
+            UserName = reader["user_name"]?.ToString() ?? "",
+            Email = reader["email"]?.ToString() ?? "",
+            Phone = reader["phone"]?.ToString(),
+            CompanyName = reader["CompanyName"]?.ToString(),
+            SalespersonName = reader["SalespersonName"]?.ToString(),
+            DataEnteredDate = reader["data_entered_date"] as DateTime?,
+            ExpiryDate = reader["expiry_date"] as DateTime?,
+            DisabledDate = reader["disabled_date"] as DateTime?,
+            UserStatus = reader["user_status"] != DBNull.Value && Convert.ToBoolean(reader["user_status"]),
+            Demo = reader["demo"] != DBNull.Value && Convert.ToBoolean(reader["demo"]),
+            FinalAmount = reader["finalAmount"] != DBNull.Value ? Convert.ToDecimal(reader["finalAmount"]) : 0,
+            PaidAmount = reader["paid_amount"] != DBNull.Value ? Convert.ToDecimal(reader["paid_amount"]) : 0,
+            ReadIncomeTax = Convert.ToBoolean(reader["read_incometax"]),
+            ReadWht = Convert.ToBoolean(reader["read_wht"]),
+            ReadStax = Convert.ToBoolean(reader["read_stax"]),
+            ReadSst = Convert.ToBoolean(reader["read_sst"]),
+            ReadFed = Convert.ToBoolean(reader["read_fed"]),
+            ReadCustoms = Convert.ToBoolean(reader["read_customs"]),
+            ReadCompany = Convert.ToBoolean(reader["read_company"]),
+            ReadIntellectual = Convert.ToBoolean(reader["read_intellectual"]),
+            ReadItr = Convert.ToBoolean(reader["read_itr"])
+        };
+    }
+
+    public async Task<User?> GetUserByIdAsync(int userId)
+    {
+        try
+        {
+            using var conn = new SqlConnection(_mainConnectionString);
+            await conn.OpenAsync();
+
+            var query = @"
+                SELECT 
+                    u.[user_id_pk], u.[first_name], u.[user_name], u.[email], u.[phone],
+                    u.[CompanyName], u.[SalespersonName], u.[data_entered_date], u.[expiry_date],
+                    u.[disabled_date], u.[user_status], u.[demo], u.[finalAmount], u.[paid_amount],
+                    ISNULL(p.[read_incometax], 0) AS read_incometax,
+                    ISNULL(p.[read_wht], 0) AS read_wht,
+                    ISNULL(p.[read_stax], 0) AS read_stax,
+                    ISNULL(p.[read_sst], 0) AS read_sst,
+                    ISNULL(p.[read_fed], 0) AS read_fed,
+                    ISNULL(p.[read_customs], 0) AS read_customs,
+                    ISNULL(p.[read_company], 0) AS read_company,
+                    ISNULL(p.[read_intellectual], 0) AS read_intellectual,
+                    ISNULL(p.[read_itr], 0) AS read_itr
+                FROM [um_v2.1].[dbo].[tbl_um_user] u
+                LEFT JOIN [um_v2.1].[dbo].[tbl_um_privilege] p 
+                    ON u.[user_id_pk] = p.[user_id_fk]
+                WHERE u.[user_id_pk] = @UserId";
+
+            using var cmd = new SqlCommand(query, conn);
+            cmd.Parameters.AddWithValue("@UserId", userId);
+
+            using var reader = await cmd.ExecuteReaderAsync();
+            if (await reader.ReadAsync())
+                return MapUser(reader);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error getting user by id: {UserId}", userId);
+        }
+
+        return null;
+    }
+
+    public async Task<List<ModuleInfo>> GetModulesAsync()
+    {
+        var modules = new List<ModuleInfo>();
+        try
+        {
+            using var conn = new SqlConnection(_registrationConnectionString);
+            await conn.OpenAsync();
+
+            var query = @"SELECT Id, ModuleName, Charge, PrivilegeColumn, registration_online 
+                         FROM PricingTable WHERE PrivilegeColumn IS NOT NULL ORDER BY Id";
+
+            using var cmd = new SqlCommand(query, conn);
+            using var reader = await cmd.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                modules.Add(new ModuleInfo
+                {
+                    Id = Convert.ToInt32(reader["Id"]),
+                    ModuleName = reader["ModuleName"].ToString() ?? "",
+                    Charge = Convert.ToDecimal(reader["Charge"]),
+                    PrivilegeColumn = reader["PrivilegeColumn"].ToString() ?? "",
+                    RegistrationOnlineColumn = reader["registration_online"].ToString() ?? ""
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error getting modules");
+        }
+        return modules;
+    }
+
+    public async Task<bool> UpdateUserAsync(User user)
+    {
+        try
+        {
+            using var conn = new SqlConnection(_mainConnectionString);
+            await conn.OpenAsync();
+
+            var query = @"
+                UPDATE [um_v2.1].[dbo].[tbl_um_user] SET
+                    [first_name] = @FirstName,
+                    [user_name] = @UserName,
+                    [email] = @Email,
+                    [phone] = @Phone,
+                    [CompanyName] = @CompanyName,
+                    [SalespersonName] = @SalespersonName,
+                    [data_modified_date] = GETDATE()
+                WHERE [user_id_pk] = @UserId";
+
+            using var cmd = new SqlCommand(query, conn);
+            cmd.Parameters.AddWithValue("@UserId", user.UserId);
+            cmd.Parameters.AddWithValue("@FirstName", user.FirstName);
+            cmd.Parameters.AddWithValue("@UserName", user.UserName);
+            cmd.Parameters.AddWithValue("@Email", user.Email);
+            cmd.Parameters.AddWithValue("@Phone", (object?)user.Phone ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@CompanyName", (object?)user.CompanyName ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@SalespersonName", (object?)user.SalespersonName ?? DBNull.Value);
+
+            return await cmd.ExecuteNonQueryAsync() > 0;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error updating user: {UserId}", user.UserId);
+            return false;
+        }
+    }
+
+    public async Task<bool> UpdateUserStatusAsync(int userId, bool status)
+    {
+        try
+        {
+            using var conn = new SqlConnection(_mainConnectionString);
+            await conn.OpenAsync();
+
+            var query = status
+                ? "UPDATE [um_v2.1].[dbo].[tbl_um_user] SET user_status = 1, disabled_date = NULL WHERE user_id_pk = @UserId"
+                : "UPDATE [um_v2.1].[dbo].[tbl_um_user] SET user_status = 0, disabled_date = GETDATE() WHERE user_id_pk = @UserId";
+
+            using var cmd = new SqlCommand(query, conn);
+            cmd.Parameters.AddWithValue("@UserId", userId);
+            return await cmd.ExecuteNonQueryAsync() > 0;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error updating user status: {UserId}", userId);
+            return false;
+        }
+    }
+
+    public async Task<bool> DeleteUserAsync(int userId)
+    {
+        try
+        {
+            using var conn = new SqlConnection(_mainConnectionString);
+            await conn.OpenAsync();
+
+            using var tx = conn.BeginTransaction();
+            try
+            {
+                // Delete related records
+                foreach (var table in new[] { "tbl_um_log", "tbl_um_privilege" })
+                {
+                    using var cmd = new SqlCommand($"DELETE FROM [um_v2.1].[dbo].[{table}] WHERE user_id_fk = @UserId", conn, tx);
+                    cmd.Parameters.AddWithValue("@UserId", userId);
+                    await cmd.ExecuteNonQueryAsync();
+                }
+
+                // Try session table with user_id_fk, fallback to user_id_pk
+                try
+                {
+                    using var cmd = new SqlCommand("DELETE FROM [um_v2.1].[dbo].[tbl_um_user_session] WHERE user_id_fk = @UserId", conn, tx);
+                    cmd.Parameters.AddWithValue("@UserId", userId);
+                    await cmd.ExecuteNonQueryAsync();
+                }
+                catch
+                {
+                    using var cmd = new SqlCommand("DELETE FROM [um_v2.1].[dbo].[tbl_um_user_session] WHERE user_id_pk = @UserId", conn, tx);
+                    cmd.Parameters.AddWithValue("@UserId", userId);
+                    await cmd.ExecuteNonQueryAsync();
+                }
+
+                // Delete user
+                using (var cmd = new SqlCommand("DELETE FROM [um_v2.1].[dbo].[tbl_um_user] WHERE user_id_pk = @UserId", conn, tx))
+                {
+                    cmd.Parameters.AddWithValue("@UserId", userId);
+                    await cmd.ExecuteNonQueryAsync();
+                }
+
+                tx.Commit();
+                return true;
+            }
+            catch
+            {
+                tx.Rollback();
+                throw;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error deleting user: {UserId}", userId);
+            return false;
+        }
+    }
+
+    public async Task<bool> UpdateUserFeaturesAsync(int userId, Dictionary<string, bool> features)
+    {
+        if (features.Count == 0) return true;
+
+        try
+        {
+            using var conn = new SqlConnection(_mainConnectionString);
+            await conn.OpenAsync();
+
+            var setClauses = string.Join(", ", features.Keys.Select(k => $"[{k}] = @{k}"));
+            var query = $"UPDATE [um_v2.1].[dbo].[tbl_um_privilege] SET {setClauses} WHERE user_id_fk = @UserId";
+
+            using var cmd = new SqlCommand(query, conn);
+            cmd.Parameters.AddWithValue("@UserId", userId);
+            foreach (var kvp in features)
+                cmd.Parameters.AddWithValue($"@{kvp.Key}", kvp.Value);
+
+            return await cmd.ExecuteNonQueryAsync() > 0;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error updating user features: {UserId}", userId);
+            return false;
+        }
+    }
+
+    public async Task<bool> UpdateUserFinancialsAsync(int userId, decimal finalAmount, decimal paidAmount)
+    {
+        try
+        {
+            using var conn = new SqlConnection(_mainConnectionString);
+            await conn.OpenAsync();
+
+            var query = @"UPDATE [um_v2.1].[dbo].[tbl_um_user] 
+                         SET finalAmount = @Final, paid_amount = @Paid 
+                         WHERE user_id_pk = @UserId";
+
+            using var cmd = new SqlCommand(query, conn);
+            cmd.Parameters.AddWithValue("@UserId", userId);
+            cmd.Parameters.AddWithValue("@Final", finalAmount);
+            cmd.Parameters.AddWithValue("@Paid", paidAmount);
+
+            return await cmd.ExecuteNonQueryAsync() > 0;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error updating user financials: {UserId}", userId);
+            return false;
+        }
+    }
+
+    public async Task<bool> ActivateUserAsync(int userId, int durationMonths, bool isDemo,
+        Dictionary<string, bool> features, decimal finalAmount, decimal paidAmount)
+    {
+        try
+        {
+            using var conn = new SqlConnection(_mainConnectionString);
+            await conn.OpenAsync();
+
+            var expiryDate = isDemo 
+                ? DateTime.Now.AddDays(7) 
+                : DateTime.Now.AddMonths(durationMonths);
+
+            var query = @"
+                UPDATE [um_v2.1].[dbo].[tbl_um_user] SET
+                    user_status = 1,
+                    data_entered_date = GETDATE(),
+                    expiry_date = @ExpiryDate,
+                    demo = @IsDemo,
+                    disabled_date = NULL,
+                    finalAmount = @Final,
+                    paid_amount = @Paid
+                WHERE user_id_pk = @UserId";
+
+            using var cmd = new SqlCommand(query, conn);
+            cmd.Parameters.AddWithValue("@UserId", userId);
+            cmd.Parameters.AddWithValue("@ExpiryDate", expiryDate);
+            cmd.Parameters.AddWithValue("@IsDemo", isDemo);
+            cmd.Parameters.AddWithValue("@Final", finalAmount);
+            cmd.Parameters.AddWithValue("@Paid", paidAmount);
+
+            var result = await cmd.ExecuteNonQueryAsync() > 0;
+
+            if (result && features.Count > 0)
+            {
+                await UpdateUserFeaturesAsync(userId, features);
+            }
+
+            return result;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error activating user: {UserId}", userId);
+            return false;
+        }
+    }
+
+    // ==================== PENDING USERS ====================
+    public async Task<List<PendingUser>> GetPendingUsersAsync(string? search)
+    {
+        var users = new List<PendingUser>();
+        try
+        {
+            using var conn = new SqlConnection(_registrationConnectionString);
+            await conn.OpenAsync();
+
+            var searchClause = "";
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                searchClause = @" WHERE CustomerName LIKE @Search OR Email LIKE @Search 
+                                 OR username LIKE @Search OR CompanyName LIKE @Search 
+                                 OR MobileNumber LIKE @Search";
+            }
+
+            var query = $@"
+                SELECT TOP 1000 
+                    [unique_id], [CustomerName], [username], [Email], [MobileNumber],
+                    [CompanyName], [SalespersonName], [date], [itax], [wtax], [stax],
+                    [sst], [fed], [customs], [companylaw], [ipLaw], [itrindia],
+                    [finalAmount], [duration]
+                FROM [LadhaniTaxGuide].[dbo].[registration_online]
+                {searchClause}
+                ORDER BY [date] DESC";
+
+            using var cmd = new SqlCommand(query, conn);
+            if (!string.IsNullOrWhiteSpace(search))
+                cmd.Parameters.AddWithValue("@Search", $"%{search}%");
+
+            using var reader = await cmd.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                users.Add(new PendingUser
+                {
+                    UniqueId = Convert.ToInt32(reader["unique_id"]),
+                    CustomerName = reader["CustomerName"]?.ToString(),
+                    Username = reader["username"]?.ToString(),
+                    Email = reader["Email"]?.ToString(),
+                    MobileNumber = reader["MobileNumber"]?.ToString(),
+                    CompanyName = reader["CompanyName"]?.ToString(),
+                    SalespersonName = reader["SalespersonName"]?.ToString(),
+                    Date = reader["date"] as DateTime?,
+                    Itax = reader["itax"] != DBNull.Value && Convert.ToBoolean(reader["itax"]),
+                    Wtax = reader["wtax"] != DBNull.Value && Convert.ToBoolean(reader["wtax"]),
+                    Stax = reader["stax"] != DBNull.Value && Convert.ToBoolean(reader["stax"]),
+                    Sst = reader["sst"] != DBNull.Value && Convert.ToBoolean(reader["sst"]),
+                    Fed = reader["fed"] != DBNull.Value && Convert.ToBoolean(reader["fed"]),
+                    Customs = reader["customs"] != DBNull.Value && Convert.ToBoolean(reader["customs"]),
+                    CompanyLaw = reader["companylaw"] != DBNull.Value && Convert.ToBoolean(reader["companylaw"]),
+                    IpLaw = reader["ipLaw"] != DBNull.Value && Convert.ToBoolean(reader["ipLaw"]),
+                    ItrIndia = reader["itrindia"] != DBNull.Value && Convert.ToBoolean(reader["itrindia"]),
+                    FinalAmount = reader["finalAmount"] != DBNull.Value ? Convert.ToDecimal(reader["finalAmount"]) : 0,
+                    Duration = reader["duration"] != DBNull.Value ? Convert.ToInt32(reader["duration"]) : 0
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error getting pending users");
+        }
+        return users;
+    }
+
+    public async Task<PendingUser?> GetPendingUserByIdAsync(int uniqueId)
+    {
+        try
+        {
+            using var conn = new SqlConnection(_registrationConnectionString);
+            await conn.OpenAsync();
+
+            var query = @"SELECT * FROM [LadhaniTaxGuide].[dbo].[registration_online] 
+                         WHERE [unique_id] = @UniqueId";
+
+            using var cmd = new SqlCommand(query, conn);
+            cmd.Parameters.AddWithValue("@UniqueId", uniqueId);
+
+            using var reader = await cmd.ExecuteReaderAsync();
+            if (await reader.ReadAsync())
+            {
+                return new PendingUser
+                {
+                    UniqueId = Convert.ToInt32(reader["unique_id"]),
+                    CustomerName = reader["CustomerName"]?.ToString(),
+                    Username = reader["username"]?.ToString(),
+                    Email = reader["Email"]?.ToString(),
+                    MobileNumber = reader["MobileNumber"]?.ToString(),
+                    CompanyName = reader["CompanyName"]?.ToString(),
+                    SalespersonName = reader["SalespersonName"]?.ToString(),
+                    Date = reader["date"] as DateTime?,
+                    Itax = reader["itax"] != DBNull.Value && Convert.ToBoolean(reader["itax"]),
+                    Wtax = reader["wtax"] != DBNull.Value && Convert.ToBoolean(reader["wtax"]),
+                    Stax = reader["stax"] != DBNull.Value && Convert.ToBoolean(reader["stax"]),
+                    Sst = reader["sst"] != DBNull.Value && Convert.ToBoolean(reader["sst"]),
+                    Fed = reader["fed"] != DBNull.Value && Convert.ToBoolean(reader["fed"]),
+                    Customs = reader["customs"] != DBNull.Value && Convert.ToBoolean(reader["customs"]),
+                    CompanyLaw = reader["companylaw"] != DBNull.Value && Convert.ToBoolean(reader["companylaw"]),
+                    IpLaw = reader["ipLaw"] != DBNull.Value && Convert.ToBoolean(reader["ipLaw"]),
+                    ItrIndia = reader["itrindia"] != DBNull.Value && Convert.ToBoolean(reader["itrindia"]),
+                    FinalAmount = reader["finalAmount"] != DBNull.Value ? Convert.ToDecimal(reader["finalAmount"]) : 0,
+                    Duration = reader["duration"] != DBNull.Value ? Convert.ToInt32(reader["duration"]) : 0
+                };
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error getting pending user: {UniqueId}", uniqueId);
+        }
+        return null;
+    }
+
+    public async Task<bool> TransferPendingUserAsync(int uniqueId, decimal paidAmount, bool isDemo)
+    {
+        try
+        {
+            var pendingUser = await GetPendingUserByIdAsync(uniqueId);
+            if (pendingUser == null) return false;
+
+            // Validate username
+            if (string.IsNullOrWhiteSpace(pendingUser.Username) || pendingUser.Username.Contains(' '))
+            {
+                _logger.LogWarning("Invalid username for pending user: {UniqueId}", uniqueId);
+                return false;
+            }
+
+            using var conn = new SqlConnection(_mainConnectionString);
+            await conn.OpenAsync();
+
+            // Get unique username
+            var uniqueUsername = await GetUniqueUsernameAsync(conn, pendingUser.Username);
+
+            // Calculate expiry
+            var duration = pendingUser.Duration;
+            var expiryDate = DateTime.Now.AddDays(duration);
+
+            // Insert user
+            var insertQuery = @"
+                INSERT INTO [um_v2.1].[dbo].[tbl_um_user] 
+                ([first_name], [phone], [email], [user_role], [user_name], [password],
+                 [user_status], [data_entered_date], [data_entered_by], [data_modified_date], [data_modified_by],
+                 [printlimit], [CompanyName], [SalespersonName], [finalAmount], [expiry_date], [demo], [paid_amount])
+                OUTPUT INSERTED.user_id_pk
+                VALUES 
+                (@FirstName, @Phone, @Email, 'User', @UserName, @Password,
+                 1, @DataEnteredDate, 1, GETDATE(), 1,
+                 20, @CompanyName, @SalespersonName, @FinalAmount, @ExpiryDate, @IsDemo, @PaidAmount)";
+
+            int newUserId;
+            using (var cmd = new SqlCommand(insertQuery, conn))
+            {
+                cmd.Parameters.AddWithValue("@FirstName", (object?)pendingUser.CustomerName ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("@Phone", (object?)pendingUser.MobileNumber ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("@Email", (object?)pendingUser.Email ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("@UserName", uniqueUsername);
+                cmd.Parameters.AddWithValue("@Password", "changeme123"); // Should be hashed
+                cmd.Parameters.AddWithValue("@DataEnteredDate", isDemo ? DBNull.Value : DateTime.Now);
+                cmd.Parameters.AddWithValue("@CompanyName", (object?)pendingUser.CompanyName ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("@SalespersonName", (object?)pendingUser.SalespersonName ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("@FinalAmount", pendingUser.FinalAmount);
+                cmd.Parameters.AddWithValue("@ExpiryDate", isDemo ? DBNull.Value : expiryDate);
+                cmd.Parameters.AddWithValue("@IsDemo", isDemo);
+                cmd.Parameters.AddWithValue("@PaidAmount", paidAmount);
+
+                newUserId = Convert.ToInt32(await cmd.ExecuteScalarAsync());
+            }
+
+            // Insert privileges
+            await InsertPrivilegesAsync(conn, newUserId, pendingUser);
+
+            // Delete from pending
+            using (var regConn = new SqlConnection(_registrationConnectionString))
+            {
+                await regConn.OpenAsync();
+                using var delCmd = new SqlCommand(
+                    "DELETE FROM [LadhaniTaxGuide].[dbo].[registration_online] WHERE [unique_id] = @UniqueId", regConn);
+                delCmd.Parameters.AddWithValue("@UniqueId", uniqueId);
+                await delCmd.ExecuteNonQueryAsync();
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error transferring pending user: {UniqueId}", uniqueId);
+            return false;
+        }
+    }
+
+    private static async Task<string> GetUniqueUsernameAsync(SqlConnection conn, string baseUsername)
+    {
+        var uniqueUsername = baseUsername;
+        var counter = 1;
+
+        while (true)
+        {
+            using var cmd = new SqlCommand(
+                "SELECT COUNT(*) FROM [um_v2.1].[dbo].[tbl_um_user] WHERE user_name = @UserName", conn);
+            cmd.Parameters.AddWithValue("@UserName", uniqueUsername);
+            var count = Convert.ToInt32(await cmd.ExecuteScalarAsync());
+
+            if (count == 0) break;
+
+            uniqueUsername = $"{baseUsername}{counter}";
+            counter++;
+        }
+
+        return uniqueUsername;
+    }
+
+    private async Task InsertPrivilegesAsync(SqlConnection conn, int userId, PendingUser pendingUser)
+    {
+        var modules = await GetModulesAsync();
+        if (modules.Count == 0) return;
+
+        var staticColumns = new[] { "user_id_fk", "form_id_fk", "add_permission", "delete_permission", "modify_permission", "read_permission" };
+        var privilegeColumns = modules.Where(m => !string.IsNullOrEmpty(m.PrivilegeColumn))
+                                     .Select(m => m.PrivilegeColumn).ToList();
+
+        var allColumns = staticColumns.Concat(privilegeColumns).ToList();
+        var paramNames = allColumns.Select(c => $"@{c}").ToList();
+
+        var query = $"INSERT INTO [um_v2.1].[dbo].[tbl_um_privilege] ({string.Join(", ", allColumns)}) " +
+                    $"VALUES ({string.Join(", ", paramNames)})";
+
+        using var cmd = new SqlCommand(query, conn);
+        cmd.Parameters.AddWithValue("@user_id_fk", userId);
+        cmd.Parameters.AddWithValue("@form_id_fk", 8);
+        cmd.Parameters.AddWithValue("@add_permission", 1);
+        cmd.Parameters.AddWithValue("@delete_permission", 1);
+        cmd.Parameters.AddWithValue("@modify_permission", 1);
+        cmd.Parameters.AddWithValue("@read_permission", 1);
+
+        foreach (var module in modules)
+        {
+            if (string.IsNullOrEmpty(module.PrivilegeColumn)) continue;
+
+            var value = 0;
+            // Map based on module's registration column
+            value = module.RegistrationOnlineColumn switch
+            {
+                "itax" => pendingUser.Itax ? 1 : 0,
+                "wtax" => pendingUser.Wtax ? 1 : 0,
+                "stax" => pendingUser.Stax ? 1 : 0,
+                "sst" => pendingUser.Sst ? 1 : 0,
+                "fed" => pendingUser.Fed ? 1 : 0,
+                "customs" => pendingUser.Customs ? 1 : 0,
+                "companylaw" => pendingUser.CompanyLaw ? 1 : 0,
+                "ipLaw" => pendingUser.IpLaw ? 1 : 0,
+                "itrindia" => pendingUser.ItrIndia ? 1 : 0,
+                _ => 0
+            };
+
+            cmd.Parameters.AddWithValue($"@{module.PrivilegeColumn}", value);
+        }
+
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    public async Task<bool> DeletePendingUserAsync(int uniqueId)
+    {
+        try
+        {
+            using var conn = new SqlConnection(_registrationConnectionString);
+            await conn.OpenAsync();
+
+            using var cmd = new SqlCommand(
+                "DELETE FROM [LadhaniTaxGuide].[dbo].[registration_online] WHERE [unique_id] = @UniqueId", conn);
+            cmd.Parameters.AddWithValue("@UniqueId", uniqueId);
+
+            return await cmd.ExecuteNonQueryAsync() > 0;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error deleting pending user: {UniqueId}", uniqueId);
+            return false;
+        }
+    }
+
+    // ==================== HISTORY ====================
+    public async Task<List<PasswordResetLog>> GetPasswordResetHistoryAsync(int userId)
+    {
+        var logs = new List<PasswordResetLog>();
+        try
+        {
+            using var conn = new SqlConnection(_mainConnectionString);
+            await conn.OpenAsync();
+
+            var query = @"
+                SELECT TOP 1000 id, user_id_fk, email, reset_code, created_at, 
+                       verified_at, failed_attempts, ip_address, status
+                FROM [um_v2.1].[dbo].[tbl_um_password_reset_log]
+                WHERE user_id_fk = @UserId
+                ORDER BY created_at DESC";
+
+            using var cmd = new SqlCommand(query, conn);
+            cmd.Parameters.AddWithValue("@UserId", userId);
+
+            using var reader = await cmd.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                logs.Add(new PasswordResetLog
+                {
+                    Id = Convert.ToInt32(reader["id"]),
+                    UserId = Convert.ToInt32(reader["user_id_fk"]),
+                    Email = reader["email"]?.ToString() ?? "",
+                    ResetCode = reader["reset_code"]?.ToString() ?? "",
+                    CreatedAt = reader["created_at"] as DateTime?,
+                    VerifiedAt = reader["verified_at"] as DateTime?,
+                    FailedAttempts = reader["failed_attempts"] != DBNull.Value ? Convert.ToInt32(reader["failed_attempts"]) : 0,
+                    IpAddress = reader["ip_address"]?.ToString(),
+                    Status = reader["status"]?.ToString()
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error getting password reset history: {UserId}", userId);
+        }
+        return logs;
+    }
+
+    public async Task<List<LoginHistory>> GetLoginHistoryAsync(int userId)
+    {
+        var logs = new List<LoginHistory>();
+        try
+        {
+            using var conn = new SqlConnection(_mainConnectionString);
+            await conn.OpenAsync();
+
+            var query = @"
+                SELECT TOP 1000 session_id, login_time, logout_time, is_active, 
+                       ip_address, user_agent, session_pk
+                FROM [um_v2.1].[dbo].[tbl_um_user_session]
+                WHERE user_id_pk = @UserId
+                ORDER BY login_time DESC";
+
+            using var cmd = new SqlCommand(query, conn);
+            cmd.Parameters.AddWithValue("@UserId", userId);
+
+            using var reader = await cmd.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                logs.Add(new LoginHistory
+                {
+                    SessionId = reader["session_id"]?.ToString() ?? "",
+                    LoginTime = reader["login_time"] as DateTime?,
+                    LogoutTime = reader["logout_time"] as DateTime?,
+                    IsActive = reader["is_active"] != DBNull.Value && Convert.ToBoolean(reader["is_active"]),
+                    IpAddress = reader["ip_address"]?.ToString(),
+                    UserAgent = reader["user_agent"]?.ToString(),
+                    SessionPk = Convert.ToInt32(reader["session_pk"])
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error getting login history: {UserId}", userId);
+        }
+        return logs;
+    }
+
+    public async Task<int> ExpireOverdueAccountsAsync()
+    {
+        try
+        {
+            using var conn = new SqlConnection(_mainConnectionString);
+            await conn.OpenAsync();
+
+            var query = @"
+                UPDATE [um_v2.1].[dbo].[tbl_um_user]
+                SET user_status = 0, disabled_date = GETDATE()
+                WHERE user_status = 1
+                  AND expiry_date IS NOT NULL
+                  AND expiry_date < GETDATE()";
+
+            using var cmd = new SqlCommand(query, conn);
+            return await cmd.ExecuteNonQueryAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error expiring overdue accounts");
+            return 0;
+        }
+    }
+}
