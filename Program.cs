@@ -3,19 +3,38 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services
-builder.Services.AddControllersWithViews();
+// Controllers + Swagger
+builder.Services.AddControllers();
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen();
 
-// ✅ REQUIRED for AuthService (injects IHttpContextAccessor)
+// Required for AuthService (injects IHttpContextAccessor)
 builder.Services.AddHttpContextAccessor();
 
-// Authentication
+// CORS — adjust origin to match your frontend
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("AllowFrontend", policy =>
+        policy.WithOrigins("http://localhost:3000")
+              .AllowAnyHeader()
+              .AllowAnyMethod()
+              .AllowCredentials());
+});
+
+// Authentication — cookie auth, API-style (401/403 instead of redirects)
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
     {
-        options.LoginPath = "/Account/Login";
-        options.LogoutPath = "/Account/Logout";
-        options.AccessDeniedPath = "/Account/AccessDenied";
+        options.Events.OnRedirectToLogin = ctx =>
+        {
+            ctx.Response.StatusCode = 401;
+            return Task.CompletedTask;
+        };
+        options.Events.OnRedirectToAccessDenied = ctx =>
+        {
+            ctx.Response.StatusCode = 403;
+            return Task.CompletedTask;
+        };
         options.ExpireTimeSpan = TimeSpan.FromHours(8);
         options.SlidingExpiration = true;
         options.Cookie.HttpOnly = true;
@@ -32,6 +51,7 @@ builder.Services.AddAuthorization(options =>
 // Register services
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IUserService, UserService>();
+builder.Services.AddDistributedMemoryCache();
 
 // Session
 builder.Services.AddSession(options =>
@@ -41,27 +61,31 @@ builder.Services.AddSession(options =>
     options.Cookie.IsEssential = true;
 });
 
-// 🔎 DEBUG: Print config on startup
-Console.WriteLine("=== CONFIG CHECK ===");
-Console.WriteLine($"Admin Username: [{builder.Configuration["AdminCredentials:Username"]}]");
-Console.WriteLine($"Admin Password: [{builder.Configuration["AdminCredentials:Password"]}]");
-Console.WriteLine($"MainDb: {builder.Configuration.GetConnectionString("MainDb")}");
-Console.WriteLine($"Environment: {builder.Environment.EnvironmentName}");
-Console.WriteLine($"ContentRoot: {builder.Environment.ContentRootPath}");
-Console.WriteLine("====================");
-
 var app = builder.Build();
 
-// Configure pipeline
-if (!app.Environment.IsDevelopment())
+// Pipeline
+if (app.Environment.IsDevelopment())
 {
-    app.UseExceptionHandler("/Home/Error");
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
+else
+{
+    app.UseExceptionHandler(errorApp =>
+    {
+        errorApp.Run(async context =>
+        {
+            context.Response.StatusCode = 500;
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsJsonAsync(new { error = "Internal server error" });
+        });
+    });
     app.UseHsts();
 }
 
 app.UseHttpsRedirection();
-app.UseStaticFiles();
 app.UseRouting();
+app.UseCors("AllowFrontend");
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseSession();
@@ -76,9 +100,6 @@ app.Use(async (context, next) =>
     await next();
 });
 
-// Routes
-app.MapControllerRoute(
-    name: "default",
-    pattern: "{controller=Dashboard}/{action=Index}/{id?}");
+app.MapControllers();
 
 app.Run();

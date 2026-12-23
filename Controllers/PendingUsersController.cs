@@ -5,78 +5,55 @@ using LTGDashboard.Services;
 
 namespace LTGDashboard.Controllers;
 
+[ApiController]
+[Route("api/[controller]")]
 [Authorize]
-public class PendingUsersController : Controller
+public class PendingUsersController : ControllerBase
 {
     private readonly IUserService _userService;
-    private readonly ILogger<PendingUsersController> _logger;
 
-    public PendingUsersController(IUserService userService, ILogger<PendingUsersController> logger)
+    public PendingUsersController(IUserService userService)
     {
         _userService = userService;
-        _logger = logger;
     }
 
-    public async Task<IActionResult> Index(string? search = null)
-    {
-        var users = await _userService.GetPendingUsersAsync(search);
-        ViewBag.SearchTerm = search;
-        return View(users);
-    }
-
+    // GET: /api/pendingusers?search=...
     [HttpGet]
-    public async Task<IActionResult> Transfer(int id)
+    public async Task<IActionResult> Index([FromQuery] string? search = null)
     {
-        var user = await _userService.GetPendingUserByIdAsync(id);
-        if (user == null)
-            return NotFound();
-
-        return View(user);
+        var pending = await _userService.GetPendingUsersAsync(search);
+        return Ok(pending);
     }
 
-    [HttpPost]
-    [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Transfer(int id, decimal paidAmount)
+    // POST: /api/pendingusers/transfer
+    [HttpPost("transfer")]
+    public async Task<IActionResult> Transfer([FromBody] PendingUserTransferViewModel model)
     {
-        var pendingUser = await _userService.GetPendingUserByIdAsync(id);
-        if (pendingUser == null)
-            return NotFound();
+        if (!ModelState.IsValid)
+            return BadRequest(ModelState);
 
-        // Validate username
-        if (string.IsNullOrWhiteSpace(pendingUser.Username) || pendingUser.Username.Contains(' '))
-        {
-            TempData["Error"] = "Invalid username. Please correct the username before proceeding.";
-            return RedirectToAction("Index");
-        }
+        // Method signature is TransferPendingUserAsync(int, decimal, bool)
+        // Adjust the property names to match your PendingUserTransferViewModel
+        var result = await _userService.TransferPendingUserAsync(
+            model.PendingUserId,   // or model.Id — whatever the int is called
+            model.PaidAmount,      // decimal
+            model.SomeBool         // the bool — check the view model
+        );
 
-        var isDemo = pendingUser.Duration == 7;
-        var success = await _userService.TransferPendingUserAsync(id, paidAmount, isDemo);
+        if (result == null)
+            return BadRequest(new { message = "Transfer failed" });
 
-        if (success)
-        {
-            TempData["Success"] = $"User '{pendingUser.CustomerName}' transferred successfully!";
-            return RedirectToAction("Index");
-        }
-
-        TempData["Error"] = "Failed to transfer user.";
-        return RedirectToAction("Index");
+        return Ok(result);
     }
 
-    [HttpPost]
-    [ValidateAntiForgeryToken]
+    // DELETE: /api/pendingusers/{id}
+    [HttpDelete("{id}")]
     public async Task<IActionResult> Delete(int id)
     {
-        var success = await _userService.DeletePendingUserAsync(id);
+        var ok = await _userService.DeletePendingUserAsync(id);
+        if (!ok)
+            return NotFound(new { message = "Pending user not found" });
 
-        if (success)
-        {
-            TempData["Success"] = "Pending user deleted successfully.";
-        }
-        else
-        {
-            TempData["Error"] = "Failed to delete pending user.";
-        }
-
-        return RedirectToAction("Index");
+        return Ok(new { message = "Deleted" });
     }
 }

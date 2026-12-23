@@ -131,3 +131,6 @@ tfplan
 # Google Cloud CLI / credenciais locais
 application_default_credentials.json
 service-account-key.json
+
+# Local temp clone (do not commit)
+dashboard-public-temp/

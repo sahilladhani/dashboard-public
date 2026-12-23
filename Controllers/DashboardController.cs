@@ -4,8 +4,10 @@ using LTGDashboard.Services;
 
 namespace LTGDashboard.Controllers;
 
+[ApiController]
+[Route("api/[controller]")]
 [Authorize]
-public class DashboardController : Controller
+public class DashboardController : ControllerBase
 {
     private readonly IUserService _userService;
 
@@ -14,12 +16,11 @@ public class DashboardController : Controller
         _userService = userService;
     }
 
+    // GET: /api/dashboard
+    [HttpGet]
     public async Task<IActionResult> Index()
     {
-        // Auto-expire overdue accounts
-        await _userService.ExpireOverdueAccountsAsync();
-
-        var model = await _userService.GetDashboardCountsAsync();
-        return View(model);
+        var counts = await _userService.GetDashboardCountsAsync();
+        return Ok(counts);
     }
 }
