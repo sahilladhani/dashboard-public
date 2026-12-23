@@ -51,9 +51,10 @@ builder.Services.AddAuthorization(options =>
 // Register services
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IUserService, UserService>();
+
+// Session requires an IDistributedCache implementation
 builder.Services.AddDistributedMemoryCache();
 
-// Session
 builder.Services.AddSession(options =>
 {
     options.IdleTimeout = TimeSpan.FromHours(8);
@@ -63,7 +64,6 @@ builder.Services.AddSession(options =>
 
 var app = builder.Build();
 
-// Pipeline
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();

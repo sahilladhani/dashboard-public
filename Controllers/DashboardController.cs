@@ -20,7 +20,8 @@ public class DashboardController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> Index()
     {
-        var counts = await _userService.GetDashboardCountsAsync();
-        return Ok(counts);
+        await _userService.ExpireOverdueAccountsAsync();
+        var model = await _userService.GetDashboardCountsAsync();
+        return Ok(model);
     }
 }

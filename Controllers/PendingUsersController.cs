@@ -11,49 +11,81 @@ namespace LTGDashboard.Controllers;
 public class PendingUsersController : ControllerBase
 {
     private readonly IUserService _userService;
+    private readonly ILogger<PendingUsersController> _logger;
 
-    public PendingUsersController(IUserService userService)
+    public PendingUsersController(IUserService userService, ILogger<PendingUsersController> logger)
     {
         _userService = userService;
+        _logger = logger;
     }
 
-    // GET: /api/pendingusers?search=...
+    // GET: /api/pendingusers?search=
     [HttpGet]
     public async Task<IActionResult> Index([FromQuery] string? search = null)
     {
-        var pending = await _userService.GetPendingUsersAsync(search);
-        return Ok(pending);
+        var users = await _userService.GetPendingUsersAsync(search);
+        return Ok(users);
     }
 
-    // POST: /api/pendingusers/transfer
-    [HttpPost("transfer")]
-    public async Task<IActionResult> Transfer([FromBody] PendingUserTransferViewModel model)
+    // GET: /api/pendingusers/{id}
+    [HttpGet("{id:int}")]
+    public async Task<IActionResult> Get(int id)
     {
-        if (!ModelState.IsValid)
-            return BadRequest(ModelState);
+        var user = await _userService.GetPendingUserByIdAsync(id);
+        if (user == null)
+            return NotFound(new { message = "Pending user not found." });
 
-        // Method signature is TransferPendingUserAsync(int, decimal, bool)
-        // Adjust the property names to match your PendingUserTransferViewModel
-        var result = await _userService.TransferPendingUserAsync(
-            model.PendingUserId,   // or model.Id — whatever the int is called
-            model.PaidAmount,      // decimal
-            model.SomeBool         // the bool — check the view model
-        );
+        return Ok(user);
+    }
 
-        if (result == null)
-            return BadRequest(new { message = "Transfer failed" });
+    // POST: /api/pendingusers/{id}/transfer
+    [HttpPost("{id:int}/transfer")]
+    public async Task<IActionResult> Transfer(int id, [FromBody] PendingTransferRequest request)
+    {
+        var pendingUser = await _userService.GetPendingUserByIdAsync(id);
+        if (pendingUser == null)
+            return NotFound(new { message = "Pending user not found." });
 
-        return Ok(result);
+        // Same username validation as the MVC version
+        if (string.IsNullOrWhiteSpace(pendingUser.Username) ||
+            pendingUser.Username.Contains(' '))
+        {
+            return BadRequest(new
+            {
+                message = "Invalid username. Please correct the username before proceeding."
+            });
+        }
+
+        var isDemo = pendingUser.Duration == 7;
+        var success = await _userService.TransferPendingUserAsync(id, request.PaidAmount, isDemo);
+
+        if (!success)
+            return BadRequest(new { message = "Failed to transfer user." });
+
+        _logger.LogInformation("Pending user {Id} transferred", id);
+
+        return Ok(new
+        {
+            message = $"User '{pendingUser.CustomerName}' transferred successfully!",
+            paidAmount = request.PaidAmount,
+            isDemo
+        });
     }
 
     // DELETE: /api/pendingusers/{id}
-    [HttpDelete("{id}")]
+    [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id)
     {
-        var ok = await _userService.DeletePendingUserAsync(id);
-        if (!ok)
-            return NotFound(new { message = "Pending user not found" });
+        var success = await _userService.DeletePendingUserAsync(id);
+        if (!success)
+            return BadRequest(new { message = "Failed to delete pending user." });
 
-        return Ok(new { message = "Deleted" });
+        return Ok(new { message = "Pending user deleted successfully." });
     }
+}
+
+// Request body for POST /api/pendingusers/{id}/transfer
+public class PendingTransferRequest
+{
+    public decimal PaidAmount { get; set; }
 }

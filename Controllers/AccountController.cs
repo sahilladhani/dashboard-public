@@ -1,8 +1,9 @@
-using LTGDashboard.Models;
-using LTGDashboard.Services;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using LTGDashboard.Models;
+using LTGDashboard.Services;
 
 namespace LTGDashboard.Controllers;
 
