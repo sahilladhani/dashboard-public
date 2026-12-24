@@ -5,16 +5,15 @@ using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Controllers + Swagger
+// Controllers + Razor Pages + Swagger
 builder.Services.AddControllers();
+builder.Services.AddRazorPages();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
-builder.Services.AddRazorPages();
 
-// Required for AuthService (injects IHttpContextAccessor)
 builder.Services.AddHttpContextAccessor();
 
-// CORS — adjust origin to match your frontend
+// CORS — update origin for your real frontend
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowFrontend", policy =>
@@ -24,43 +23,65 @@ builder.Services.AddCors(options =>
               .AllowCredentials());
 });
 
-// Authentication — cookie auth, API-style (401/403 instead of redirects)
+// Cookie authentication — hybrid behavior:
+//   /api/*  → 401/403 JSON
+//   pages   → redirect to /Account/Login
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
     {
+        options.LoginPath = "/Account/Login";
+        options.AccessDeniedPath = "/Account/Login";
+
         options.Events.OnRedirectToLogin = ctx =>
         {
-            ctx.Response.StatusCode = 401;
+            if (ctx.Request.Path.StartsWithSegments("/api"))
+            {
+                ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return Task.CompletedTask;
+            }
+            ctx.Response.Redirect(ctx.RedirectUri);
             return Task.CompletedTask;
         };
+
         options.Events.OnRedirectToAccessDenied = ctx =>
         {
-            ctx.Response.StatusCode = 403;
+            if (ctx.Request.Path.StartsWithSegments("/api"))
+            {
+                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return Task.CompletedTask;
+            }
+            ctx.Response.Redirect(ctx.RedirectUri);
             return Task.CompletedTask;
         };
+
         options.ExpireTimeSpan = TimeSpan.FromHours(8);
         options.SlidingExpiration = true;
         options.Cookie.HttpOnly = true;
-        // Secure in production; allow HTTP only in development
+
+        // HTTPS-only in production; allow HTTP in development
         options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
             ? CookieSecurePolicy.SameAsRequest
             : CookieSecurePolicy.Always;
-        options.Cookie.SameSite = SameSiteMode.Strict;
-        // __Host- prefix forces Secure, Path=/, no Domain — prevents subdomain hijacking
-        options.Cookie.Name = "__Host-LTGAuth";
+
+        // Lax is recommended for login redirects
+        options.Cookie.SameSite = SameSiteMode.Lax;
+
+        // __Host- prefix requires Secure, so only use it in production.
+        // In development over HTTP, the browser would reject the cookie.
+        if (!builder.Environment.IsDevelopment())
+        {
+            options.Cookie.Name = "__Host-LTGAuth";
+        }
     });
 
-// Authorization
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("AdminOnly", policy => policy.RequireRole("Admin"));
 });
 
-// Register services
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IUserService, UserService>();
 
-// Session requires an IDistributedCache implementation
 builder.Services.AddDistributedMemoryCache();
 
 builder.Services.AddSession(options =>
@@ -70,14 +91,11 @@ builder.Services.AddSession(options =>
     options.Cookie.IsEssential = true;
 });
 
-// Health checks
 builder.Services.AddHealthChecks();
 
-// Rate limiting — protects against abuse
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
         RateLimitPartition.GetFixedWindowLimiter(
             partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
@@ -89,7 +107,6 @@ builder.Services.AddRateLimiter(options =>
             }));
 });
 
-// Kestrel request-size limits (1 MB for JSON APIs)
 builder.WebHost.ConfigureKestrel(options =>
 {
     options.Limits.MaxRequestBodySize = 1 * 1024 * 1024; // 1 MB
@@ -117,7 +134,12 @@ else
 }
 
 app.UseHttpsRedirection();
+
+// Static files must run before routing
+app.UseStaticFiles();
+
 app.UseRouting();
+
 app.UseCors("AllowFrontend");
 app.UseAuthentication();
 app.UseAuthorization();
@@ -137,6 +159,5 @@ app.Use(async (context, next) =>
 app.MapHealthChecks("/health");
 app.MapControllers();
 app.MapRazorPages();
-app.UseStaticFiles();
 
 app.Run();

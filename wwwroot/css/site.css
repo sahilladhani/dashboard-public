@@ -1,0 +1,39 @@
+﻿/* Minimal site styles */
+body {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+}
+
+main {
+    flex: 1;
+}
+
+.stat-card {
+    transition: transform 0.2s ease;
+    border-radius: 0.75rem;
+}
+
+    .stat-card:hover {
+        transform: translateY(-4px);
+    }
+
+.stat-success i {
+    color: #198754;
+}
+
+.stat-warning i {
+    color: #ffc107;
+}
+
+.stat-info i {
+    color: #0dcaf0;
+}
+
+.stat-danger i {
+    color: #dc3545;
+}
+
+.footer {
+    margin-top: auto;
+}
