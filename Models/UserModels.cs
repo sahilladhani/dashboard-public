@@ -2,14 +2,18 @@
 
 namespace LTGDashboard.Models
 {
-    public class UserModels
+    public class Salesperson
     {
+        public int Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public string Username { get; set; } = string.Empty;
+        public string Role { get; set; } = "Salesperson";
+        public bool IsActive { get; set; } = true;
     }
 
     public class User
     {
         public int UserId { get; set; }
-        public int? SalespersonId { get; set; }
 
         [Required(ErrorMessage = "Name is required")]
         [StringLength(100)]
@@ -34,6 +38,8 @@ namespace LTGDashboard.Models
 
         [Display(Name = "Salesperson")]
         public string? SalespersonName { get; set; }
+
+        public int? SalespersonId { get; set; }
 
         [Display(Name = "Created")]
         public DateTime? DataEnteredDate { get; set; }
@@ -67,10 +73,11 @@ namespace LTGDashboard.Models
         // Computed
         public string StatusText => UserStatus ? "Active" : "Disabled";
         public string AccountType => Demo ? "Demo" : "Full";
-        public bool IsExpiringSoon => !Demo && ExpiryDate.HasValue &&
-                                       ExpiryDate.Value >= DateTime.Today &&
-                                       ExpiryDate.Value <= DateTime.Today.AddDays(7);
-        public bool IsExpired => !Demo && ExpiryDate.HasValue && ExpiryDate.Value < DateTime.Today;
+        public bool IsExpiringSoon => !Demo && ExpiryDate.HasValue
+            && ExpiryDate.Value >= DateTime.Today
+            && ExpiryDate.Value <= DateTime.Today.AddDays(7);
+        public bool IsExpired => !Demo && ExpiryDate.HasValue
+            && ExpiryDate.Value < DateTime.Today;
     }
 
     public class ModuleInfo
@@ -85,73 +92,27 @@ namespace LTGDashboard.Models
     public class PendingUser
     {
         public int UniqueId { get; set; }
-
-        [Display(Name = "ID")]
-        public string? CustomId { get; set; }
-
-        [Display(Name = "Name")]
         public string? CustomerName { get; set; }
-
-        [Display(Name = "Username")]
         public string? Username { get; set; }
-
-        [Display(Name = "Email")]
         public string? Email { get; set; }
-
-        [Display(Name = "Phone")]
         public string? MobileNumber { get; set; }
-
-        [Display(Name = "Company")]
         public string? CompanyName { get; set; }
-
-        [Display(Name = "Salesperson")]
         public string? SalespersonName { get; set; }
-
-        [Display(Name = "Applied On")]
         public DateTime? Date { get; set; }
-
-        [Display(Name = "IT")]
         public bool Itax { get; set; }
-
-        [Display(Name = "WT")]
         public bool Wtax { get; set; }
-
-        [Display(Name = "STG")]
         public bool Stax { get; set; }
-
-        [Display(Name = "STS")]
         public bool Sst { get; set; }
-
-        [Display(Name = "FED")]
         public bool Fed { get; set; }
-
-        [Display(Name = "CUS")]
         public bool Customs { get; set; }
-
-        [Display(Name = "COR")]
         public bool CompanyLaw { get; set; }
-
-        [Display(Name = "IP")]
         public bool IpLaw { get; set; }
-
-        [Display(Name = "ITR")]
         public bool ItrIndia { get; set; }
-
-        [Display(Name = "Expected Amount")]
         public decimal FinalAmount { get; set; }
-
         public int Duration { get; set; }
 
-        public string DurationText => Duration switch
-        {
-            7 => "7 Days Demo",
-            30 => "1 Month",
-            182 => "6 Months",
-            365 => "1 Year",
-            _ => $"{Duration} days"
-        };
-
         public bool IsDemo => Duration == 7;
+        public string DurationText => Duration == 7 ? "7 Days (Demo)" : $"{Duration} Days";
     }
 
     public class DashboardViewModel
@@ -178,19 +139,9 @@ namespace LTGDashboard.Models
         public int UserId { get; set; }
         public string UserName { get; set; } = string.Empty;
         public int DurationMonths { get; set; } = 12;
-        public decimal FinalAmount { get; set; }
-        public decimal PaidAmount { get; set; }
         public bool IsDemo { get; set; }
         public Dictionary<string, bool> Features { get; set; } = new();
-    }
-
-    public class PendingUserTransferViewModel
-    {
-        public int UniqueId { get; set; }
-        public string CustomerName { get; set; } = string.Empty;
-        public int Duration { get; set; }
-        public decimal ExpectedAmount { get; set; }
+        public decimal FinalAmount { get; set; }
         public decimal PaidAmount { get; set; }
-        public string DurationText { get; set; } = string.Empty;
     }
 }

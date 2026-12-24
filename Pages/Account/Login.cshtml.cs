@@ -33,13 +33,16 @@ public class LoginModel : PageModel
         if (!ModelState.IsValid)
             return Page();
 
-        if (!await _authService.ValidateCredentialsAsync(Input.Username, Input.Password))
+        var result = await _authService.ValidateCredentialsAsync(Input.Username, Input.Password);
+        if (!result.Success)
         {
             ModelState.AddModelError(string.Empty, "Invalid username or password.");
             return Page();
         }
 
-        await _authService.SignInAsync(Input.Username, Input.RememberMe);
+        await _authService.SignInAsync(Input.Username, Input.RememberMe,
+            result.Role, result.SalespersonId, result.DisplayName);
+
         _logger.LogInformation("User {Username} logged in successfully", Input.Username);
 
         if (!string.IsNullOrEmpty(Input.ReturnUrl) && Url.IsLocalUrl(Input.ReturnUrl))

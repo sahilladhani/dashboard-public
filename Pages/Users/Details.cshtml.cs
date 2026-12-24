@@ -10,8 +10,13 @@ namespace LTGDashboard.Pages.Users;
 public class DetailsModel : PageModel
 {
     private readonly IUserService _userService;
+    private readonly IAuthService _authService;
 
-    public DetailsModel(IUserService userService) => _userService = userService;
+    public DetailsModel(IUserService userService, IAuthService authService)
+    {
+        _userService = userService;
+        _authService = authService;
+    }
 
     public User User { get; private set; } = new();
     public List<PasswordResetLog> PasswordHistory { get; private set; } = new();
@@ -20,7 +25,8 @@ public class DetailsModel : PageModel
 
     public async Task<IActionResult> OnGetAsync(int id)
     {
-        var user = await _userService.GetUserByIdAsync(id);
+        var salespersonId = _authService.GetCurrentSalespersonId();
+        var user = await _userService.GetUserByIdAsync(id, salespersonId);
         if (user == null) return NotFound();
 
         User = user;

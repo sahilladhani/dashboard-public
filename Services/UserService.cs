@@ -5,31 +5,35 @@ namespace LTGDashboard.Services;
 
 public interface IUserService
 {
-    Task<DashboardViewModel> GetDashboardCountsAsync();
-    Task<(List<User> Users, int TotalCount)> GetUsersAsync(string mode, string? search, int page, int pageSize);
-    Task<User?> GetUserByIdAsync(int userId);
+    Task<DashboardViewModel> GetDashboardCountsAsync(int? salespersonId = null);
+    Task<(List<User> Users, int TotalCount)> GetUsersAsync(
+        string mode, string? search, int page, int pageSize, int? salespersonId = null);
+    Task<User?> GetUserByIdAsync(int userId, int? salespersonId = null);
     Task<List<ModuleInfo>> GetModulesAsync();
+    Task<List<Salesperson>> GetSalespersonsAsync();
+
     Task<bool> UpdateUserAsync(User user);
     Task<bool> UpdateUserStatusAsync(int userId, bool status);
     Task<bool> DeleteUserAsync(int userId);
     Task<bool> UpdateUserFeaturesAsync(int userId, Dictionary<string, bool> features);
     Task<bool> UpdateUserFinancialsAsync(int userId, decimal finalAmount, decimal paidAmount);
-    Task<bool> ActivateUserAsync(int userId, int durationMonths, bool isDemo, Dictionary<string, bool> features, decimal finalAmount, decimal paidAmount);
+    Task<bool> ActivateUserAsync(int userId, int durationMonths, bool isDemo,
+        Dictionary<string, bool> features, decimal finalAmount, decimal paidAmount);
 
     // Pending users
-    Task<(List<PendingUser> Users, int TotalCount)> GetPendingUsersAsync(string? search, int page, int pageSize);
+    Task<(List<PendingUser> Users, int TotalCount)> GetPendingUsersAsync(
+        string? search, int page, int pageSize);
     Task<PendingUser?> GetPendingUserByIdAsync(int uniqueId);
-    Task<bool> TransferPendingUserAsync(int uniqueId, decimal paidAmount, bool isDemo);
+    Task<bool> TransferPendingUserAsync(int uniqueId, decimal paidAmount, bool isDemo,
+        int? salespersonId = null);
     Task<bool> DeletePendingUserAsync(int uniqueId);
 
-    // Password reset history
+    // History
     Task<List<PasswordResetLog>> GetPasswordResetHistoryAsync(int userId);
-
-    // Login history
     Task<List<LoginHistory>> GetLoginHistoryAsync(int userId);
 
     // Expire overdue accounts
-    Task<int> ExpireOverdueAccountsAsync();
+    Task ExpireOverdueAccountsAsync();
 }
 
 public class UserService : IUserService
@@ -48,9 +52,13 @@ public class UserService : IUserService
     }
 
     // ==================== DASHBOARD ====================
-    public async Task<DashboardViewModel> GetDashboardCountsAsync()
+    public async Task<DashboardViewModel> GetDashboardCountsAsync(int? salespersonId = null)
     {
         var model = new DashboardViewModel();
+
+        var scope = salespersonId.HasValue
+            ? " AND salesperson_id_fk = @SalespersonId"
+            : "";
 
         try
         {
@@ -58,13 +66,16 @@ public class UserService : IUserService
             await conn.OpenAsync();
 
             model.ActiveUsers = await GetScalarAsync(conn,
-                "SELECT COUNT(*) FROM tbl_um_user WHERE user_status = 1 AND demo = 0");
+                $"SELECT COUNT(*) FROM tbl_um_user WHERE user_status = 1 AND demo = 0{scope}",
+                salespersonId);
 
             model.UnusedDemos = await GetScalarAsync(conn,
-                "SELECT COUNT(*) FROM tbl_um_user WHERE demo = 1 AND data_entered_date IS NULL");
+                $"SELECT COUNT(*) FROM tbl_um_user WHERE demo = 1 AND data_entered_date IS NULL{scope}",
+                salespersonId);
 
             model.ExpiredUsers = await GetScalarAsync(conn,
-                "SELECT COUNT(*) FROM tbl_um_user WHERE user_status = 0");
+                $"SELECT COUNT(*) FROM tbl_um_user WHERE user_status = 0{scope}",
+                salespersonId);
         }
         catch (Exception ex)
         {
@@ -86,16 +97,20 @@ public class UserService : IUserService
         return model;
     }
 
-    private static async Task<int> GetScalarAsync(SqlConnection conn, string query)
+    private static async Task<int> GetScalarAsync(SqlConnection conn, string query,
+        int? salespersonId = null)
     {
         using var cmd = new SqlCommand(query, conn);
+        if (salespersonId.HasValue)
+            cmd.Parameters.AddWithValue("@SalespersonId", salespersonId.Value);
+
         var result = await cmd.ExecuteScalarAsync();
         return result != null ? Convert.ToInt32(result) : 0;
     }
 
     // ==================== USERS ====================
     public async Task<(List<User> Users, int TotalCount)> GetUsersAsync(
-        string mode, string? search, int page, int pageSize)
+        string mode, string? search, int page, int pageSize, int? salespersonId = null)
     {
         var users = new List<User>();
         int totalCount = 0;
@@ -112,37 +127,43 @@ public class UserService : IUserService
         if (!string.IsNullOrWhiteSpace(search))
         {
             searchClause = @" AND (
-                u.[first_name] LIKE @Search OR 
-                u.[user_name] LIKE @Search OR 
-                u.[email] LIKE @Search OR 
-                u.[CompanyName] LIKE @Search OR 
+                u.[first_name] LIKE @Search OR
+                u.[user_name] LIKE @Search OR
+                u.[email] LIKE @Search OR
+                u.[CompanyName] LIKE @Search OR
                 u.[phone] LIKE @Search)";
         }
+
+        var scopeClause = salespersonId.HasValue
+            ? " AND u.[salesperson_id_fk] = @SalespersonId"
+            : "";
 
         try
         {
             using var conn = new SqlConnection(_mainConnectionString);
             await conn.OpenAsync();
 
-            // Get total count
             var countQuery = $@"
-                SELECT COUNT(*) 
+                SELECT COUNT(*)
                 FROM [um_v2.1].[dbo].[tbl_um_user] u
-                WHERE {whereClause}{searchClause}";
+                WHERE {whereClause}{searchClause}{scopeClause}";
 
             using (var countCmd = new SqlCommand(countQuery, conn))
             {
                 if (!string.IsNullOrWhiteSpace(search))
                     countCmd.Parameters.AddWithValue("@Search", $"%{search}%");
+                if (salespersonId.HasValue)
+                    countCmd.Parameters.AddWithValue("@SalespersonId", salespersonId.Value);
+
                 totalCount = Convert.ToInt32(await countCmd.ExecuteScalarAsync());
             }
 
-            // Get paged data
             var query = $@"
-                SELECT 
+                SELECT
                     u.[user_id_pk], u.[first_name], u.[user_name], u.[email], u.[phone],
-                    u.[CompanyName], u.[SalespersonName], u.[data_entered_date], u.[expiry_date],
-                    u.[disabled_date], u.[user_status], u.[demo], u.[finalAmount], u.[paid_amount],
+                    u.[CompanyName], u.[SalespersonName], u.[salesperson_id_fk],
+                    u.[data_entered_date], u.[expiry_date], u.[disabled_date],
+                    u.[user_status], u.[demo], u.[finalAmount], u.[paid_amount],
                     ISNULL(p.[read_incometax], 0) AS read_incometax,
                     ISNULL(p.[read_wht], 0) AS read_wht,
                     ISNULL(p.[read_stax], 0) AS read_stax,
@@ -153,15 +174,17 @@ public class UserService : IUserService
                     ISNULL(p.[read_intellectual], 0) AS read_intellectual,
                     ISNULL(p.[read_itr], 0) AS read_itr
                 FROM [um_v2.1].[dbo].[tbl_um_user] u
-                LEFT JOIN [um_v2.1].[dbo].[tbl_um_privilege] p 
+                LEFT JOIN [um_v2.1].[dbo].[tbl_um_privilege] p
                     ON u.[user_id_pk] = p.[user_id_fk]
-                WHERE {whereClause}{searchClause}
+                WHERE {whereClause}{searchClause}{scopeClause}
                 ORDER BY u.[data_entered_date] DESC, u.[user_id_pk] DESC
                 OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY";
 
             using var cmd = new SqlCommand(query, conn);
             if (!string.IsNullOrWhiteSpace(search))
                 cmd.Parameters.AddWithValue("@Search", $"%{search}%");
+            if (salespersonId.HasValue)
+                cmd.Parameters.AddWithValue("@SalespersonId", salespersonId.Value);
             cmd.Parameters.AddWithValue("@Offset", (page - 1) * pageSize);
             cmd.Parameters.AddWithValue("@PageSize", pageSize);
 
@@ -190,13 +213,18 @@ public class UserService : IUserService
             Phone = reader["phone"]?.ToString(),
             CompanyName = reader["CompanyName"]?.ToString(),
             SalespersonName = reader["SalespersonName"]?.ToString(),
+            SalespersonId = reader["salesperson_id_fk"] != DBNull.Value
+                ? Convert.ToInt32(reader["salesperson_id_fk"]) : null,
             DataEnteredDate = reader["data_entered_date"] as DateTime?,
             ExpiryDate = reader["expiry_date"] as DateTime?,
             DisabledDate = reader["disabled_date"] as DateTime?,
-            UserStatus = reader["user_status"] != DBNull.Value && Convert.ToBoolean(reader["user_status"]),
+            UserStatus = reader["user_status"] != DBNull.Value
+                && Convert.ToBoolean(reader["user_status"]),
             Demo = reader["demo"] != DBNull.Value && Convert.ToBoolean(reader["demo"]),
-            FinalAmount = reader["finalAmount"] != DBNull.Value ? Convert.ToDecimal(reader["finalAmount"]) : 0,
-            PaidAmount = reader["paid_amount"] != DBNull.Value ? Convert.ToDecimal(reader["paid_amount"]) : 0,
+            FinalAmount = reader["finalAmount"] != DBNull.Value
+                ? Convert.ToDecimal(reader["finalAmount"]) : 0,
+            PaidAmount = reader["paid_amount"] != DBNull.Value
+                ? Convert.ToDecimal(reader["paid_amount"]) : 0,
             ReadIncomeTax = Convert.ToBoolean(reader["read_incometax"]),
             ReadWht = Convert.ToBoolean(reader["read_wht"]),
             ReadStax = Convert.ToBoolean(reader["read_stax"]),
@@ -209,18 +237,23 @@ public class UserService : IUserService
         };
     }
 
-    public async Task<User?> GetUserByIdAsync(int userId)
+    public async Task<User?> GetUserByIdAsync(int userId, int? salespersonId = null)
     {
         try
         {
             using var conn = new SqlConnection(_mainConnectionString);
             await conn.OpenAsync();
 
-            var query = @"
-                SELECT 
+            var scopeClause = salespersonId.HasValue
+                ? " AND u.[salesperson_id_fk] = @SalespersonId"
+                : "";
+
+            var query = $@"
+                SELECT
                     u.[user_id_pk], u.[first_name], u.[user_name], u.[email], u.[phone],
-                    u.[CompanyName], u.[SalespersonName], u.[data_entered_date], u.[expiry_date],
-                    u.[disabled_date], u.[user_status], u.[demo], u.[finalAmount], u.[paid_amount],
+                    u.[CompanyName], u.[SalespersonName], u.[salesperson_id_fk],
+                    u.[data_entered_date], u.[expiry_date], u.[disabled_date],
+                    u.[user_status], u.[demo], u.[finalAmount], u.[paid_amount],
                     ISNULL(p.[read_incometax], 0) AS read_incometax,
                     ISNULL(p.[read_wht], 0) AS read_wht,
                     ISNULL(p.[read_stax], 0) AS read_stax,
@@ -231,12 +264,14 @@ public class UserService : IUserService
                     ISNULL(p.[read_intellectual], 0) AS read_intellectual,
                     ISNULL(p.[read_itr], 0) AS read_itr
                 FROM [um_v2.1].[dbo].[tbl_um_user] u
-                LEFT JOIN [um_v2.1].[dbo].[tbl_um_privilege] p 
+                LEFT JOIN [um_v2.1].[dbo].[tbl_um_privilege] p
                     ON u.[user_id_pk] = p.[user_id_fk]
-                WHERE u.[user_id_pk] = @UserId";
+                WHERE u.[user_id_pk] = @UserId{scopeClause}";
 
             using var cmd = new SqlCommand(query, conn);
             cmd.Parameters.AddWithValue("@UserId", userId);
+            if (salespersonId.HasValue)
+                cmd.Parameters.AddWithValue("@SalespersonId", salespersonId.Value);
 
             using var reader = await cmd.ExecuteReaderAsync();
             if (await reader.ReadAsync())
@@ -258,7 +293,7 @@ public class UserService : IUserService
             using var conn = new SqlConnection(_registrationConnectionString);
             await conn.OpenAsync();
 
-            var query = @"SELECT Id, ModuleName, Charge, PrivilegeColumn, registration_online 
+            var query = @"SELECT Id, ModuleName, Charge, PrivilegeColumn, registration_online
                          FROM PricingTable WHERE PrivilegeColumn IS NOT NULL ORDER BY Id";
 
             using var cmd = new SqlCommand(query, conn);
@@ -282,6 +317,42 @@ public class UserService : IUserService
         return modules;
     }
 
+    public async Task<List<Salesperson>> GetSalespersonsAsync()
+    {
+        var list = new List<Salesperson>();
+        try
+        {
+            using var conn = new SqlConnection(_mainConnectionString);
+            await conn.OpenAsync();
+
+            const string query = @"
+                SELECT salesperson_id_pk, salesperson_name, login_username, role, is_active
+                FROM [um_v2.1].[dbo].[tbl_um_salesperson]
+                WHERE is_active = 1 AND role = 'Salesperson'
+                ORDER BY salesperson_name";
+
+            using var cmd = new SqlCommand(query, conn);
+            using var reader = await cmd.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                list.Add(new Salesperson
+                {
+                    Id = Convert.ToInt32(reader["salesperson_id_pk"]),
+                    Name = reader["salesperson_name"]?.ToString() ?? "",
+                    Username = reader["login_username"]?.ToString() ?? "",
+                    Role = reader["role"]?.ToString() ?? "Salesperson",
+                    IsActive = reader["is_active"] != DBNull.Value
+                        && Convert.ToBoolean(reader["is_active"])
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error getting salespersons");
+        }
+        return list;
+    }
+
     public async Task<bool> UpdateUserAsync(User user)
     {
         try
@@ -297,6 +368,7 @@ public class UserService : IUserService
                     [phone] = @Phone,
                     [CompanyName] = @CompanyName,
                     [SalespersonName] = @SalespersonName,
+                    [salesperson_id_fk] = @SalespersonId,
                     [data_modified_date] = GETDATE()
                 WHERE [user_id_pk] = @UserId";
 
@@ -308,6 +380,7 @@ public class UserService : IUserService
             cmd.Parameters.AddWithValue("@Phone", (object?)user.Phone ?? DBNull.Value);
             cmd.Parameters.AddWithValue("@CompanyName", (object?)user.CompanyName ?? DBNull.Value);
             cmd.Parameters.AddWithValue("@SalespersonName", (object?)user.SalespersonName ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@SalespersonId", (object?)user.SalespersonId ?? DBNull.Value);
 
             return await cmd.ExecuteNonQueryAsync() > 0;
         }
@@ -325,7 +398,6 @@ public class UserService : IUserService
             using var conn = new SqlConnection(_mainConnectionString);
             await conn.OpenAsync();
 
-            // 1) Update the user status and disabled_date
             var userQuery = status
                 ? "UPDATE [um_v2.1].[dbo].[tbl_um_user] SET user_status = 1, disabled_date = NULL WHERE user_id_pk = @UserId"
                 : "UPDATE [um_v2.1].[dbo].[tbl_um_user] SET user_status = 0, disabled_date = GETDATE() WHERE user_id_pk = @UserId";
@@ -337,15 +409,14 @@ public class UserService : IUserService
                 if (rows == 0) return false;
             }
 
-            // 2) On disable: close every open session for this user
             if (!status)
             {
                 var sessionQuery = @"
-                UPDATE [um_v2.1].[dbo].[tbl_um_user_session]
-                SET [logout_time] = ISNULL([logout_time], GETDATE()),
-                    [is_active] = 0
-                WHERE [user_id_pk] = @UserId
-                  AND ([logout_time] IS NULL OR [is_active] = 1)";
+                    UPDATE [um_v2.1].[dbo].[tbl_um_user_session]
+                    SET [logout_time] = ISNULL([logout_time], GETDATE()),
+                        [is_active] = 0
+                    WHERE [user_id_pk] = @UserId
+                      AND ([logout_time] IS NULL OR [is_active] = 1)";
 
                 using var sessionCmd = new SqlCommand(sessionQuery, conn);
                 sessionCmd.Parameters.AddWithValue("@UserId", userId);
@@ -371,30 +442,23 @@ public class UserService : IUserService
             using var tx = conn.BeginTransaction();
             try
             {
-                // Delete related records
                 foreach (var table in new[] { "tbl_um_log", "tbl_um_privilege" })
                 {
-                    using var cmd = new SqlCommand($"DELETE FROM [um_v2.1].[dbo].[{table}] WHERE user_id_fk = @UserId", conn, tx);
+                    using var cmd = new SqlCommand(
+                        $"DELETE FROM [um_v2.1].[dbo].[{table}] WHERE user_id_fk = @UserId", conn, tx);
                     cmd.Parameters.AddWithValue("@UserId", userId);
                     await cmd.ExecuteNonQueryAsync();
                 }
 
-                // Try session table with user_id_fk, fallback to user_id_pk
-                try
+                using (var cmd = new SqlCommand(
+                    "DELETE FROM [um_v2.1].[dbo].[tbl_um_user_session] WHERE user_id_pk = @UserId", conn, tx))
                 {
-                    using var cmd = new SqlCommand("DELETE FROM [um_v2.1].[dbo].[tbl_um_user_session] WHERE user_id_fk = @UserId", conn, tx);
-                    cmd.Parameters.AddWithValue("@UserId", userId);
-                    await cmd.ExecuteNonQueryAsync();
-                }
-                catch
-                {
-                    using var cmd = new SqlCommand("DELETE FROM [um_v2.1].[dbo].[tbl_um_user_session] WHERE user_id_pk = @UserId", conn, tx);
                     cmd.Parameters.AddWithValue("@UserId", userId);
                     await cmd.ExecuteNonQueryAsync();
                 }
 
-                // Delete user
-                using (var cmd = new SqlCommand("DELETE FROM [um_v2.1].[dbo].[tbl_um_user] WHERE user_id_pk = @UserId", conn, tx))
+                using (var cmd = new SqlCommand(
+                    "DELETE FROM [um_v2.1].[dbo].[tbl_um_user] WHERE user_id_pk = @UserId", conn, tx))
                 {
                     cmd.Parameters.AddWithValue("@UserId", userId);
                     await cmd.ExecuteNonQueryAsync();
@@ -449,8 +513,8 @@ public class UserService : IUserService
             using var conn = new SqlConnection(_mainConnectionString);
             await conn.OpenAsync();
 
-            var query = @"UPDATE [um_v2.1].[dbo].[tbl_um_user] 
-                         SET finalAmount = @Final, paid_amount = @Paid 
+            var query = @"UPDATE [um_v2.1].[dbo].[tbl_um_user]
+                         SET finalAmount = @Final, paid_amount = @Paid
                          WHERE user_id_pk = @UserId";
 
             using var cmd = new SqlCommand(query, conn);
@@ -500,9 +564,7 @@ public class UserService : IUserService
             var result = await cmd.ExecuteNonQueryAsync() > 0;
 
             if (result && features.Count > 0)
-            {
                 await UpdateUserFeaturesAsync(userId, features);
-            }
 
             return result;
         }
@@ -605,7 +667,7 @@ public class UserService : IUserService
             using var conn = new SqlConnection(_registrationConnectionString);
             await conn.OpenAsync();
 
-            var query = @"SELECT * FROM [LadhaniTaxGuide].[dbo].[registration_online] 
+            var query = @"SELECT * FROM [LadhaniTaxGuide].[dbo].[registration_online]
                          WHERE [unique_id] = @UniqueId";
 
             using var cmd = new SqlCommand(query, conn);
@@ -633,8 +695,10 @@ public class UserService : IUserService
                     CompanyLaw = reader["companylaw"] != DBNull.Value && Convert.ToBoolean(reader["companylaw"]),
                     IpLaw = reader["ipLaw"] != DBNull.Value && Convert.ToBoolean(reader["ipLaw"]),
                     ItrIndia = reader["itrindia"] != DBNull.Value && Convert.ToBoolean(reader["itrindia"]),
-                    FinalAmount = reader["finalAmount"] != DBNull.Value ? Convert.ToDecimal(reader["finalAmount"]) : 0,
-                    Duration = reader["duration"] != DBNull.Value ? Convert.ToInt32(reader["duration"]) : 0
+                    FinalAmount = reader["finalAmount"] != DBNull.Value
+                        ? Convert.ToDecimal(reader["finalAmount"]) : 0,
+                    Duration = reader["duration"] != DBNull.Value
+                        ? Convert.ToInt32(reader["duration"]) : 0
                 };
             }
         }
@@ -645,15 +709,16 @@ public class UserService : IUserService
         return null;
     }
 
-    public async Task<bool> TransferPendingUserAsync(int uniqueId, decimal paidAmount, bool isDemo)
+    public async Task<bool> TransferPendingUserAsync(int uniqueId, decimal paidAmount,
+        bool isDemo, int? salespersonId = null)
     {
         try
         {
             var pendingUser = await GetPendingUserByIdAsync(uniqueId);
             if (pendingUser == null) return false;
 
-            // Validate username
-            if (string.IsNullOrWhiteSpace(pendingUser.Username) || pendingUser.Username.Contains(' '))
+            if (string.IsNullOrWhiteSpace(pendingUser.Username) ||
+                pendingUser.Username.Contains(' '))
             {
                 _logger.LogWarning("Invalid username for pending user: {UniqueId}", uniqueId);
                 return false;
@@ -662,24 +727,36 @@ public class UserService : IUserService
             using var conn = new SqlConnection(_mainConnectionString);
             await conn.OpenAsync();
 
-            // Get unique username
+            // If a salesperson was selected, use their name and id.
+            // Otherwise fall back to the pending user's original text name.
+            string? salespersonName = pendingUser.SalespersonName;
+            if (salespersonId.HasValue)
+            {
+                using var nameCmd = new SqlCommand(
+                    "SELECT salesperson_name FROM [um_v2.1].[dbo].[tbl_um_salesperson] WHERE salesperson_id_pk = @Id", conn);
+                nameCmd.Parameters.AddWithValue("@Id", salespersonId.Value);
+                var nameResult = await nameCmd.ExecuteScalarAsync();
+                if (nameResult != null && nameResult != DBNull.Value)
+                    salespersonName = nameResult.ToString();
+            }
+
             var uniqueUsername = await GetUniqueUsernameAsync(conn, pendingUser.Username);
 
-            // Calculate expiry
             var duration = pendingUser.Duration;
             var expiryDate = DateTime.Now.AddDays(duration);
 
-            // Insert user
             var insertQuery = @"
-                INSERT INTO [um_v2.1].[dbo].[tbl_um_user] 
+                INSERT INTO [um_v2.1].[dbo].[tbl_um_user]
                 ([first_name], [phone], [email], [user_role], [user_name], [password],
                  [user_status], [data_entered_date], [data_entered_by], [data_modified_date], [data_modified_by],
-                 [printlimit], [CompanyName], [SalespersonName], [finalAmount], [expiry_date], [demo], [paid_amount])
+                 [printlimit], [CompanyName], [SalespersonName], [salesperson_id_fk],
+                 [finalAmount], [expiry_date], [demo], [paid_amount])
                 OUTPUT INSERTED.user_id_pk
-                VALUES 
+                VALUES
                 (@FirstName, @Phone, @Email, 'User', @UserName, @Password,
                  1, @DataEnteredDate, 1, GETDATE(), 1,
-                 20, @CompanyName, @SalespersonName, @FinalAmount, @ExpiryDate, @IsDemo, @PaidAmount)";
+                 20, @CompanyName, @SalespersonName, @SalespersonId,
+                 @FinalAmount, @ExpiryDate, @IsDemo, @PaidAmount)";
 
             int newUserId;
             using (var cmd = new SqlCommand(insertQuery, conn))
@@ -688,10 +765,11 @@ public class UserService : IUserService
                 cmd.Parameters.AddWithValue("@Phone", (object?)pendingUser.MobileNumber ?? DBNull.Value);
                 cmd.Parameters.AddWithValue("@Email", (object?)pendingUser.Email ?? DBNull.Value);
                 cmd.Parameters.AddWithValue("@UserName", uniqueUsername);
-                cmd.Parameters.AddWithValue("@Password", "changeme123"); // Should be hashed
+                cmd.Parameters.AddWithValue("@Password", "changeme123");
                 cmd.Parameters.AddWithValue("@DataEnteredDate", isDemo ? DBNull.Value : DateTime.Now);
                 cmd.Parameters.AddWithValue("@CompanyName", (object?)pendingUser.CompanyName ?? DBNull.Value);
-                cmd.Parameters.AddWithValue("@SalespersonName", (object?)pendingUser.SalespersonName ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("@SalespersonName", (object?)salespersonName ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("@SalespersonId", (object?)salespersonId ?? DBNull.Value);
                 cmd.Parameters.AddWithValue("@FinalAmount", pendingUser.FinalAmount);
                 cmd.Parameters.AddWithValue("@ExpiryDate", isDemo ? DBNull.Value : expiryDate);
                 cmd.Parameters.AddWithValue("@IsDemo", isDemo);
@@ -700,10 +778,8 @@ public class UserService : IUserService
                 newUserId = Convert.ToInt32(await cmd.ExecuteScalarAsync());
             }
 
-            // Insert privileges
             await InsertPrivilegesAsync(conn, newUserId, pendingUser);
 
-            // Delete from pending
             using (var regConn = new SqlConnection(_registrationConnectionString))
             {
                 await regConn.OpenAsync();
@@ -770,9 +846,7 @@ public class UserService : IUserService
         {
             if (string.IsNullOrEmpty(module.PrivilegeColumn)) continue;
 
-            var value = 0;
-            // Map based on module's registration column
-            value = module.RegistrationOnlineColumn switch
+            var value = module.RegistrationOnlineColumn switch
             {
                 "itax" => pendingUser.Itax ? 1 : 0,
                 "wtax" => pendingUser.Wtax ? 1 : 0,
@@ -822,7 +896,7 @@ public class UserService : IUserService
             await conn.OpenAsync();
 
             var query = @"
-                SELECT TOP 1000 id, user_id_fk, email, reset_code, created_at, 
+                SELECT TOP 1000 id, user_id_fk, email, reset_code, created_at,
                        verified_at, failed_attempts, ip_address, status
                 FROM [um_v2.1].[dbo].[tbl_um_password_reset_log]
                 WHERE user_id_fk = @UserId
@@ -842,7 +916,8 @@ public class UserService : IUserService
                     ResetCode = reader["reset_code"]?.ToString() ?? "",
                     CreatedAt = reader["created_at"] as DateTime?,
                     VerifiedAt = reader["verified_at"] as DateTime?,
-                    FailedAttempts = reader["failed_attempts"] != DBNull.Value ? Convert.ToInt32(reader["failed_attempts"]) : 0,
+                    FailedAttempts = reader["failed_attempts"] != DBNull.Value
+                        ? Convert.ToInt32(reader["failed_attempts"]) : 0,
                     IpAddress = reader["ip_address"]?.ToString(),
                     Status = reader["status"]?.ToString()
                 });
@@ -864,7 +939,7 @@ public class UserService : IUserService
             await conn.OpenAsync();
 
             var query = @"
-                SELECT TOP 1000 session_id, login_time, logout_time, is_active, 
+                SELECT TOP 1000 session_id, login_time, logout_time, is_active,
                        ip_address, user_agent, session_pk
                 FROM [um_v2.1].[dbo].[tbl_um_user_session]
                 WHERE user_id_pk = @UserId
@@ -881,7 +956,8 @@ public class UserService : IUserService
                     SessionId = reader["session_id"]?.ToString() ?? "",
                     LoginTime = reader["login_time"] as DateTime?,
                     LogoutTime = reader["logout_time"] as DateTime?,
-                    IsActive = reader["is_active"] != DBNull.Value && Convert.ToBoolean(reader["is_active"]),
+                    IsActive = reader["is_active"] != DBNull.Value
+                        && Convert.ToBoolean(reader["is_active"]),
                     IpAddress = reader["ip_address"]?.ToString(),
                     UserAgent = reader["user_agent"]?.ToString(),
                     SessionPk = Convert.ToInt32(reader["session_pk"])
@@ -895,39 +971,35 @@ public class UserService : IUserService
         return logs;
     }
 
-    public async Task<int> ExpireOverdueAccountsAsync()
+    public async Task ExpireOverdueAccountsAsync()
     {
-        var expiredCount = 0;
-
         try
         {
             using var conn = new SqlConnection(_mainConnectionString);
             await conn.OpenAsync();
 
-            // 1) Expire active accounts whose expiry date has passed
             var expireQuery = @"
-            UPDATE [um_v2.1].[dbo].[tbl_um_user]
-            SET user_status = 0,
-                disabled_date = ISNULL(disabled_date, expiry_date)
-            WHERE user_status = 1
-              AND expiry_date IS NOT NULL
-              AND expiry_date < GETDATE()";
+                UPDATE [um_v2.1].[dbo].[tbl_um_user]
+                SET user_status = 0,
+                    disabled_date = ISNULL(disabled_date, expiry_date)
+                WHERE user_status = 1
+                  AND expiry_date IS NOT NULL
+                  AND expiry_date < GETDATE()";
 
             using (var cmd = new SqlCommand(expireQuery, conn))
             {
-                expiredCount = await cmd.ExecuteNonQueryAsync();
+                await cmd.ExecuteNonQueryAsync();
             }
 
-            // 2) Close open sessions for every disabled/expired user
             var sessionQuery = @"
-            UPDATE s
-            SET s.logout_time = ISNULL(s.logout_time, GETDATE()),
-                s.is_active = 0
-            FROM [um_v2.1].[dbo].[tbl_um_user_session] s
-            INNER JOIN [um_v2.1].[dbo].[tbl_um_user] u
-                ON s.user_id_pk = u.user_id_pk
-            WHERE u.user_status = 0
-              AND (s.logout_time IS NULL OR s.is_active = 1)";
+                UPDATE s
+                SET s.logout_time = ISNULL(s.logout_time, GETDATE()),
+                    s.is_active = 0
+                FROM [um_v2.1].[dbo].[tbl_um_user_session] s
+                INNER JOIN [um_v2.1].[dbo].[tbl_um_user] u
+                    ON s.user_id_pk = u.user_id_pk
+                WHERE u.user_status = 0
+                  AND (s.logout_time IS NULL OR s.is_active = 1)";
 
             using (var cmd = new SqlCommand(sessionQuery, conn))
             {
@@ -938,7 +1010,5 @@ public class UserService : IUserService
         {
             _logger.LogError(ex, "Error expiring overdue accounts");
         }
-
-        return expiredCount;
     }
 }

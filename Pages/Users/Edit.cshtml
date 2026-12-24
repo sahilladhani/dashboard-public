@@ -46,8 +46,10 @@
                             <input asp-for="Input.CompanyName" class="form-control" />
                         </div>
                         <div class="col-md-6">
-                            <label asp-for="Input.SalespersonName" class="form-label"></label>
-                            <input asp-for="Input.SalespersonName" class="form-control" />
+                            <label asp-for="Input.SalespersonId" class="form-label">Salesperson</label>
+                            <select asp-for="Input.SalespersonId" asp-items="Model.Salespersons" class="form-select">
+                                <option value="">Other / Unassigned</option>
+                            </select>
                         </div>
                     </div>
 

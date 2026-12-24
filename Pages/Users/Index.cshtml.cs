@@ -10,8 +10,13 @@ namespace LTGDashboard.Pages.Users;
 public class IndexModel : PageModel
 {
     private readonly IUserService _userService;
+    private readonly IAuthService _authService;
 
-    public IndexModel(IUserService userService) => _userService = userService;
+    public IndexModel(IUserService userService, IAuthService authService)
+    {
+        _userService = userService;
+        _authService = authService;
+    }
 
     public UserListViewModel UserList { get; private set; } = new();
     public string Mode { get; private set; } = "Current";
@@ -19,10 +24,13 @@ public class IndexModel : PageModel
     public async Task OnGetAsync(string mode = "Current", string? search = null, int pageNumber = 1)
     {
         if (pageNumber < 1) pageNumber = 1;
-        Mode = mode;
 
+        Mode = mode;
+        var salespersonId = _authService.GetCurrentSalespersonId();
         const int pageSize = 25;
-        var (users, totalCount) = await _userService.GetUsersAsync(mode, search, pageNumber, pageSize);
+
+        var (users, totalCount) = await _userService.GetUsersAsync(
+            mode, search, pageNumber, pageSize, salespersonId);
 
         UserList = new UserListViewModel
         {

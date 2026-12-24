@@ -37,6 +37,13 @@
                                value="@Model.User.FinalAmount" min="0" step="1" required />
                     </div>
 
+                    <div class="mb-3">
+                        <label class="form-label">Salesperson</label>
+                        <select name="salespersonId" asp-items="Model.Salespersons" class="form-select">
+                            <option value="">Other / Unassigned</option>
+                        </select>
+                    </div>
+
                     <div class="alert alert-secondary">
                         <strong>Features Included:</strong>
                         <div class="mt-2">

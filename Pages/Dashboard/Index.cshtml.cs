@@ -9,14 +9,20 @@ namespace LTGDashboard.Pages.Dashboard;
 public class IndexModel : PageModel
 {
     private readonly IUserService _userService;
+    private readonly IAuthService _authService;
 
-    public IndexModel(IUserService userService) => _userService = userService;
+    public IndexModel(IUserService userService, IAuthService authService)
+    {
+        _userService = userService;
+        _authService = authService;
+    }
 
     public DashboardViewModel Dashboard { get; private set; } = new();
 
     public async Task OnGetAsync()
     {
         await _userService.ExpireOverdueAccountsAsync();
-        Dashboard = await _userService.GetDashboardCountsAsync();
+        var salespersonId = _authService.GetCurrentSalespersonId();
+        Dashboard = await _userService.GetDashboardCountsAsync(salespersonId);
     }
 }
