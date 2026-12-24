@@ -1,0 +1,94 @@
+﻿@page
+@model LTGDashboard.Pages.PendingUsers.TransferModel
+@{
+    ViewData["Title"] = "Transfer Pending User";
+    var isDemo = Model.User.Duration == 7;
+}
+
+<div class="row justify-content-center">
+    <div class="col-lg-8">
+        <div class="card shadow-sm">
+            <div class="card-header bg-white">
+                <h5 class="mb-0"><i class="bi bi-arrow-right-circle"></i> Transfer to Active Account</h5>
+            </div>
+            <div class="card-body">
+                <div class="alert @(isDemo ? "alert-warning" : "alert-info")">
+                    <h5>@Model.User.CustomerName</h5>
+                    <p class="mb-1"><strong>Company:</strong> @Model.User.CompanyName</p>
+                    <p class="mb-1"><strong>Username:</strong> @Model.User.Username</p>
+                    <p class="mb-1"><strong>Email:</strong> @Model.User.Email</p>
+                    <p class="mb-0">
+                        <strong>Duration:</strong>
+                        <span class="badge @(isDemo ? "bg-warning text-dark" : "bg-primary")">@Model.User.DurationText</span>
+                    </p>
+                </div>
+
+                <form method="post">
+                    <input type="hidden" name="id" value="@Model.User.UniqueId" />
+
+                    <div class="mb-3">
+                        <label class="form-label">Expected Amount (Final Amount)</label>
+                        <input type="text" class="form-control" value="@Model.User.FinalAmount.ToString("N0")" disabled />
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Actual Paid Amount</label>
+                        <input type="number" name="paidAmount" class="form-control"
+                               value="@Model.User.FinalAmount" min="0" step="1" required />
+                    </div>
+
+                    <div class="alert alert-secondary">
+                        <strong>Features Included:</strong>
+                        <div class="mt-2">
+                            @if (Model.User.Itax)
+                            {
+                                <span class="badge bg-info me-1">IT</span>
+                            }
+                            @if (Model.User.Wtax)
+                            {
+                                <span class="badge bg-info me-1">WT</span>
+                            }
+                            @if (Model.User.Stax)
+                            {
+                                <span class="badge bg-info me-1">STG</span>
+                            }
+                            @if (Model.User.Sst)
+                            {
+                                <span class="badge bg-info me-1">STS</span>
+                            }
+                            @if (Model.User.Fed)
+                            {
+                                <span class="badge bg-info me-1">FED</span>
+                            }
+                            @if (Model.User.Customs)
+                            {
+                                <span class="badge bg-info me-1">CUS</span>
+                            }
+                            @if (Model.User.CompanyLaw)
+                            {
+                                <span class="badge bg-info me-1">COR</span>
+                            }
+                            @if (Model.User.IpLaw)
+                            {
+                                <span class="badge bg-info me-1">IP</span>
+                            }
+                            @if (Model.User.ItrIndia)
+                            {
+                                <span class="badge bg-info me-1">ITR</span>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="d-flex gap-2">
+                        <button type="submit" class="btn btn-success">
+                            <i class="bi bi-check-circle"></i> Confirm Transfer
+                        </button>
+                        <a asp-page="/PendingUsers/Index" class="btn btn-secondary">
+                            <i class="bi bi-x-circle"></i> Cancel
+                        </a>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>

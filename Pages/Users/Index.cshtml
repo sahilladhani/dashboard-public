@@ -1,0 +1,164 @@
+﻿@page
+@model LTGDashboard.Pages.Users.IndexModel
+@{
+    var mode = Model.Mode;
+    var title = mode switch
+    {
+        "Current" => "Active Users",
+        "Expired" => "Expired / Disabled Users",
+        "UnusedDemos" => "Unused Demo Accounts",
+        _ => "Users"
+    };
+    var badgeClass = mode switch
+    {
+        "Current" => "bg-success",
+        "Expired" => "bg-danger",
+        "UnusedDemos" => "bg-warning text-dark",
+        _ => "bg-secondary"
+    };
+    ViewData["Title"] = title;
+}
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h2>
+            <i class="bi bi-people"></i> @title
+            <span class="badge @badgeClass">@Model.UserList.TotalCount</span>
+        </h2>
+    </div>
+    <div>
+        <a asp-page="/Users/Index" asp-route-mode="Current"
+           class="btn btn-sm @(mode == "Current" ? "btn-success" : "btn-outline-success")">Active</a>
+        <a asp-page="/Users/Index" asp-route-mode="UnusedDemos"
+           class="btn btn-sm @(mode == "UnusedDemos" ? "btn-warning" : "btn-outline-warning")">Demos</a>
+        <a asp-page="/Users/Index" asp-route-mode="Expired"
+           class="btn btn-sm @(mode == "Expired" ? "btn-danger" : "btn-outline-danger")">Expired</a>
+    </div>
+</div>
+
+<div class="card shadow-sm">
+    <div class="card-header bg-white">
+        <form method="get" asp-page="/Users/Index" class="row g-2">
+            <input type="hidden" name="mode" value="@mode" />
+            <div class="col-md-6">
+                <div class="input-group">
+                    <span class="input-group-text"><i class="bi bi-search"></i></span>
+                    <input type="text" name="search" value="@Model.UserList.SearchTerm" class="form-control"
+                           placeholder="Search by name, username, email, company..." />
+                    <button type="submit" class="btn btn-primary">Search</button>
+                    @if (!string.IsNullOrEmpty(Model.UserList.SearchTerm))
+                    {
+                        <a asp-page="/Users/Index" asp-route-mode="@mode" class="btn btn-outline-secondary">Clear</a>
+                    }
+                </div>
+            </div>
+        </form>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover table-striped mb-0 align-middle">
+            <thead class="table-light">
+                <tr>
+                    <th>ID</th>
+                    <th>Name</th>
+                    <th>Username</th>
+                    <th>Email</th>
+                    <th>Company</th>
+                    <th>Created</th>
+                    <th>Expiry</th>
+                    @if (mode == "Expired")
+                    {
+                        <th>Disabled On</th>
+                    }
+                    <th>Expected</th>
+                    <th>Paid</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (!Model.UserList.Users.Any())
+                {
+                    <tr>
+                        <td colspan="11" class="text-center text-muted py-4">
+                            <i class="bi bi-inbox display-4 d-block mb-2"></i> No users found.
+                        </td>
+                    </tr>
+                }
+                @foreach (var user in Model.UserList.Users)
+                {
+                    var rowClass = user.Demo ? "table-warning" : user.IsExpiringSoon ? "table-danger" : "";
+                    <tr class="@rowClass">
+                        <td>@user.UserId</td>
+                        <td>
+                            <strong>@user.FirstName</strong>
+                            @if (user.Demo)
+                            {
+                                <span class="badge bg-warning text-dark">Demo</span>
+                            }
+                            @if (user.IsExpiringSoon)
+                            {
+                                <span class="badge bg-danger">Expiring</span>
+                            }
+                        </td>
+                        <td>@user.UserName</td>
+                        <td>@user.Email</td>
+                        <td>@user.CompanyName</td>
+                        <td>@(user.DataEnteredDate?.ToString("dd MMM yyyy") ?? "-")</td>
+                        <td>@(user.ExpiryDate?.ToString("dd MMM yyyy") ?? "-")</td>
+                        @if (mode == "Expired")
+                        {
+                            <td>@(user.DisabledDate?.ToString("dd MMM yyyy") ?? "-")</td>
+                        }
+                        <td>@user.FinalAmount.ToString("N0")</td>
+                        <td>@user.PaidAmount.ToString("N0")</td>
+                        <td class="text-end">
+                            <div class="btn-group btn-group-sm">
+                                <a asp-page="/Users/Details" asp-route-id="@user.UserId" class="btn btn-outline-info">
+                                    <i class="bi bi-eye"></i>
+                                </a>
+                                <a asp-page="/Users/Edit" asp-route-id="@user.UserId" class="btn btn-outline-primary">
+                                    <i class="bi bi-pencil"></i>
+                                </a>
+                                @if (mode == "Current" || mode == "UnusedDemos")
+                                {
+                                    <form method="post" asp-page-handler="ToggleStatus" asp-route-id="@user.UserId" class="d-inline">
+                                        <input type="hidden" name="mode" value="@mode" />
+                                        <button type="submit" class="btn btn-outline-warning"
+                                                onclick="return confirm('@(user.UserStatus ? "Disable" : "Enable") this user?');">
+                                            <i class="bi @(user.UserStatus ? "bi-pause-circle" : "bi-play-circle")"></i>
+                                        </button>
+                                    </form>
+                                }
+                                @if (mode == "Expired")
+                                {
+                                    <form method="post" asp-page-handler="Delete" asp-route-id="@user.UserId" class="d-inline">
+                                        <button type="submit" class="btn btn-outline-danger"
+                                                onclick="return confirm('Permanently delete this user? This cannot be undone.');">
+                                            <i class="bi bi-trash"></i>
+                                        </button>
+                                    </form>
+                                }
+                            </div>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    @if (Model.UserList.TotalPages > 1)
+    {
+        <div class="card-footer bg-white">
+            <nav>
+                <ul class="pagination pagination-sm mb-0 justify-content-center">
+                    @for (int i = 1; i <= Model.UserList.TotalPages; i++)
+                    {
+                        <li class="page-item @(i == Model.UserList.PageNumber ? "active" : "")">
+                            <a class="page-link" asp-page="/Users/Index" asp-route-mode="@mode"
+                               asp-route-search="@Model.UserList.SearchTerm" asp-route-page="@i">@i</a>
+                        </li>
+                    }
+                </ul>
+            </nav>
+        </div>
+    }
+</div>

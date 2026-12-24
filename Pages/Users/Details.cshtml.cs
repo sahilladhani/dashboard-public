@@ -1,0 +1,32 @@
+﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using LTGDashboard.Models;
+using LTGDashboard.Services;
+
+namespace LTGDashboard.Pages.Users;
+
+[Authorize]
+public class DetailsModel : PageModel
+{
+    private readonly IUserService _userService;
+
+    public DetailsModel(IUserService userService) => _userService = userService;
+
+    public User User { get; private set; } = new();
+    public List<PasswordResetLog> PasswordHistory { get; private set; } = new();
+    public List<LoginHistory> LoginHistory { get; private set; } = new();
+    public List<ModuleInfo> Modules { get; private set; } = new();
+
+    public async Task<IActionResult> OnGetAsync(int id)
+    {
+        var user = await _userService.GetUserByIdAsync(id);
+        if (user == null) return NotFound();
+
+        User = user;
+        PasswordHistory = await _userService.GetPasswordResetHistoryAsync(id);
+        LoginHistory = await _userService.GetLoginHistoryAsync(id);
+        Modules = await _userService.GetModulesAsync();
+        return Page();
+    }
+}

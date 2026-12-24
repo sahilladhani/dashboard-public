@@ -1,0 +1,89 @@
+﻿@page
+@model LTGDashboard.Pages.PendingUsers.IndexModel
+@{
+    ViewData["Title"] = "Pending Applications";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2>
+        <i class="bi bi-person-plus"></i> Pending Applications
+        <span class="badge bg-info">@Model.Users.Count</span>
+    </h2>
+</div>
+
+<div class="card shadow-sm">
+    <div class="card-header bg-white">
+        <form method="get" asp-page="/PendingUsers/Index" class="row g-2">
+            <div class="col-md-6">
+                <div class="input-group">
+                    <span class="input-group-text"><i class="bi bi-search"></i></span>
+                    <input type="text" name="search" value="@Model.SearchTerm" class="form-control" placeholder="Search pending applications..." />
+                    <button type="submit" class="btn btn-primary">Search</button>
+                    @if (!string.IsNullOrEmpty(Model.SearchTerm))
+                    {
+                        <a asp-page="/PendingUsers/Index" class="btn btn-outline-secondary">Clear</a>
+                    }
+                </div>
+            </div>
+        </form>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover table-striped mb-0 align-middle">
+            <thead class="table-light">
+                <tr>
+                    <th>ID</th>
+                    <th>Name</th>
+                    <th>Username</th>
+                    <th>Email</th>
+                    <th>Phone</th>
+                    <th>Company</th>
+                    <th>Applied</th>
+                    <th>Duration</th>
+                    <th>Amount</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (!Model.Users.Any())
+                {
+                    <tr>
+                        <td colspan="10" class="text-center text-muted py-4">
+                            <i class="bi bi-inbox display-4 d-block mb-2"></i> No pending applications.
+                        </td>
+                    </tr>
+                }
+                @foreach (var user in Model.Users)
+                {
+                    <tr class="@(user.IsDemo ? "table-warning" : "")">
+                        <td>@user.UniqueId</td>
+                        <td><strong>@user.CustomerName</strong></td>
+                        <td>@user.Username</td>
+                        <td>@user.Email</td>
+                        <td>@user.MobileNumber</td>
+                        <td>@user.CompanyName</td>
+                        <td>@(user.Date?.ToString("dd MMM yyyy") ?? "-")</td>
+                        <td>
+                            <span class="badge @(user.IsDemo ? "bg-warning text-dark" : "bg-primary")">
+                                @user.DurationText
+                            </span>
+                        </td>
+                        <td>@user.FinalAmount.ToString("N0")</td>
+                        <td class="text-end">
+                            <div class="btn-group btn-group-sm">
+                                <a asp-page="/PendingUsers/Transfer" asp-route-id="@user.UniqueId" class="btn btn-success">
+                                    <i class="bi bi-arrow-right-circle"></i> Transfer
+                                </a>
+                                <form method="post" asp-page-handler="Delete" asp-route-id="@user.UniqueId" class="d-inline">
+                                    <button type="submit" class="btn btn-outline-danger"
+                                            onclick="return confirm('Delete this pending application?');">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>

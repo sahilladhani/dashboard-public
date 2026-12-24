@@ -9,6 +9,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
+builder.Services.AddRazorPages();
 
 // Required for AuthService (injects IHttpContextAccessor)
 builder.Services.AddHttpContextAccessor();
@@ -23,7 +24,7 @@ builder.Services.AddCors(options =>
               .AllowCredentials());
 });
 
-// Authentication — cookie auth, API-style
+// Authentication — cookie auth, API-style (401/403 instead of redirects)
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
     {
@@ -40,8 +41,13 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.ExpireTimeSpan = TimeSpan.FromHours(8);
         options.SlidingExpiration = true;
         options.Cookie.HttpOnly = true;
-        options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+        // Secure in production; allow HTTP only in development
+        options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+            ? CookieSecurePolicy.SameAsRequest
+            : CookieSecurePolicy.Always;
         options.Cookie.SameSite = SameSiteMode.Strict;
+        // __Host- prefix forces Secure, Path=/, no Domain — prevents subdomain hijacking
+        options.Cookie.Name = "__Host-LTGAuth";
     });
 
 // Authorization
@@ -130,5 +136,7 @@ app.Use(async (context, next) =>
 
 app.MapHealthChecks("/health");
 app.MapControllers();
+app.MapRazorPages();
+app.UseStaticFiles();
 
 app.Run();

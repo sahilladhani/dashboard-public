@@ -1,0 +1,58 @@
+﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using LTGDashboard.Models;
+using LTGDashboard.Services;
+
+namespace LTGDashboard.Pages.Users;
+
+[Authorize]
+public class IndexModel : PageModel
+{
+    private readonly IUserService _userService;
+
+    public IndexModel(IUserService userService) => _userService = userService;
+
+    public UserListViewModel UserList { get; private set; } = new();
+    public string Mode { get; private set; } = "Current";
+
+    public async Task OnGetAsync(string mode = "Current", string? search = null, int page = 1)
+    {
+        Mode = mode;
+        var (users, totalCount) = await _userService.GetUsersAsync(mode, search, page, 25);
+
+        UserList = new UserListViewModel
+        {
+            Users = users,
+            Mode = mode,
+            SearchTerm = search ?? "",
+            TotalCount = totalCount,
+            PageNumber = page
+        };
+    }
+
+    public async Task<IActionResult> OnPostToggleStatusAsync(int id, string? mode)
+    {
+        var user = await _userService.GetUserByIdAsync(id);
+        if (user == null) return NotFound();
+
+        var newStatus = !user.UserStatus;
+        var success = await _userService.UpdateUserStatusAsync(id, newStatus);
+
+        TempData[success ? "Success" : "Error"] = success
+            ? (newStatus ? "User enabled." : "User disabled.")
+            : "Failed to update user status.";
+
+        return RedirectToPage(new { mode = mode ?? "Current" });
+    }
+
+    public async Task<IActionResult> OnPostDeleteAsync(int id)
+    {
+        var success = await _userService.DeleteUserAsync(id);
+        TempData[success ? "Success" : "Error"] = success
+            ? "User deleted successfully."
+            : "Failed to delete user.";
+
+        return RedirectToPage(new { mode = "Expired" });
+    }
+}

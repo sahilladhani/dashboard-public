@@ -1,0 +1,157 @@
+﻿@page
+@model LTGDashboard.Pages.Users.DetailsModel
+@{
+    ViewData["Title"] = "User Details";
+    var passwordHistory = Model.PasswordHistory;
+    var loginHistory = Model.LoginHistory;
+    var modules = Model.Modules;
+}
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2><i class="bi bi-person-badge"></i> @Model.User.FirstName</h2>
+    <a asp-page="/Users/Index" class="btn btn-secondary">
+        <i class="bi bi-arrow-left"></i> Back to List
+    </a>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-6">
+        <div class="card shadow-sm h-100">
+            <div class="card-header bg-white">
+                <h5 class="mb-0"><i class="bi bi-person"></i> User Information</h5>
+            </div>
+            <div class="card-body">
+                <dl class="row mb-0">
+                    <dt class="col-sm-4">ID</dt>
+                    <dd class="col-sm-8">@Model.User.UserId</dd>
+                    <dt class="col-sm-4">Full Name</dt>
+                    <dd class="col-sm-8">@Model.User.FirstName</dd>
+                    <dt class="col-sm-4">Username</dt>
+                    <dd class="col-sm-8">@Model.User.UserName</dd>
+                    <dt class="col-sm-4">Email</dt>
+                    <dd class="col-sm-8">@Model.User.Email</dd>
+                    <dt class="col-sm-4">Phone</dt>
+                    <dd class="col-sm-8">@Model.User.Phone</dd>
+                    <dt class="col-sm-4">Company</dt>
+                    <dd class="col-sm-8">@Model.User.CompanyName</dd>
+                    <dt class="col-sm-4">Salesperson</dt>
+                    <dd class="col-sm-8">@Model.User.SalespersonName</dd>
+                    <dt class="col-sm-4">Status</dt>
+                    <dd class="col-sm-8">
+                        <span class="badge @(Model.User.UserStatus ? "bg-success" : "bg-danger")">
+                            @Model.User.StatusText
+                        </span>
+                        @if (Model.User.Demo)
+                        {
+                            <span class="badge bg-warning text-dark">Demo</span>
+                        }
+                    </dd>
+                    <dt class="col-sm-4">Created</dt>
+                    <dd class="col-sm-8">@(Model.User.DataEnteredDate?.ToString("dd MMM yyyy HH:mm") ?? "-")</dd>
+                    <dt class="col-sm-4">Expiry</dt>
+                    <dd class="col-sm-8">@(Model.User.ExpiryDate?.ToString("dd MMM yyyy") ?? "-")</dd>
+                    <dt class="col-sm-4">Expected Amount</dt>
+                    <dd class="col-sm-8">PKR @Model.User.FinalAmount.ToString("N0")</dd>
+                    <dt class="col-sm-4">Paid Amount</dt>
+                    <dd class="col-sm-8">PKR @Model.User.PaidAmount.ToString("N0")</dd>
+                </dl>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-6">
+        <div class="card shadow-sm h-100">
+            <div class="card-header bg-white">
+                <h5 class="mb-0"><i class="bi bi-list-check"></i> Features / Modules</h5>
+            </div>
+            <div class="card-body">
+                <div class="d-flex flex-wrap gap-2">
+                    @foreach (var module in modules)
+                    {
+                        var isActive = module.PrivilegeColumn switch
+                        {
+                            "read_incometax" => Model.User.ReadIncomeTax,
+                            "read_wht" => Model.User.ReadWht,
+                            "read_stax" => Model.User.ReadStax,
+                            "read_sst" => Model.User.ReadSst,
+                            "read_fed" => Model.User.ReadFed,
+                            "read_customs" => Model.User.ReadCustoms,
+                            "read_company" => Model.User.ReadCompany,
+                            "read_intellectual" => Model.User.ReadIntellectual,
+                            "read_itr" => Model.User.ReadItr,
+                            _ => false
+                        };
+                        <span class="badge @(isActive ? "bg-success" : "bg-secondary") fs-6">
+                            <i class="bi @(isActive ? "bi-check-circle" : "bi-x-circle")"></i> @module.ModuleName
+                        </span>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12">
+        <div class="card shadow-sm">
+            <div class="card-header bg-white">
+                <h5 class="mb-0"><i class="bi bi-clock-history"></i> Login History</h5>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm table-hover mb-0">
+                    <thead class="table-light">
+                        <tr><th>Session ID</th><th>Login Time</th><th>Logout Time</th><th>Active</th><th>IP Address</th><th>User Agent</th></tr>
+                    </thead>
+                    <tbody>
+                        @if (!loginHistory.Any())
+                        {
+                            <tr><td colspan="6" class="text-center text-muted py-3">No login history.</td></tr>
+                        }
+                        @foreach (var log in loginHistory)
+                        {
+                            <tr>
+                                <td><code>@log.SessionId</code></td>
+                                <td>@(log.LoginTime?.ToString("dd MMM yyyy HH:mm") ?? "-")</td>
+                                <td>@(log.LogoutTime?.ToString("dd MMM yyyy HH:mm") ?? "-")</td>
+                                <td><span class="badge @(log.IsActive ? "bg-success" : "bg-secondary")">@(log.IsActive ? "Yes" : "No")</span></td>
+                                <td>@log.IpAddress</td>
+                                <td class="text-truncate" style="max-width: 300px;">@log.UserAgent</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12">
+        <div class="card shadow-sm">
+            <div class="card-header bg-white">
+                <h5 class="mb-0"><i class="bi bi-key"></i> Password Reset History</h5>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm table-hover mb-0">
+                    <thead class="table-light">
+                        <tr><th>ID</th><th>Email</th><th>Created</th><th>Verified</th><th>Failed Attempts</th><th>IP Address</th><th>Status</th></tr>
+                    </thead>
+                    <tbody>
+                        @if (!passwordHistory.Any())
+                        {
+                            <tr><td colspan="7" class="text-center text-muted py-3">No password reset history.</td></tr>
+                        }
+                        @foreach (var log in passwordHistory)
+                        {
+                            <tr>
+                                <td>@log.Id</td>
+                                <td>@log.Email</td>
+                                <td>@(log.CreatedAt?.ToString("dd MMM yyyy HH:mm") ?? "-")</td>
+                                <td>@(log.VerifiedAt?.ToString("dd MMM yyyy HH:mm") ?? "-")</td>
+                                <td>@log.FailedAttempts</td>
+                                <td>@log.IpAddress</td>
+                                <td>@log.Status</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
