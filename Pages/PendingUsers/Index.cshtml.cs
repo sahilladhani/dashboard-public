@@ -15,11 +15,21 @@ public class IndexModel : PageModel
 
     public List<PendingUser> Users { get; private set; } = new();
     public string? SearchTerm { get; private set; }
+    public int PageNumber { get; private set; } = 1;
+    public int TotalCount { get; private set; }
+    public int PageSize { get; private set; } = 25;
+    public int TotalPages => (int)Math.Ceiling((double)TotalCount / PageSize);
 
-    public async Task OnGetAsync(string? search = null)
+    public async Task OnGetAsync(string? search = null, int pageNumber = 1)
     {
+        if (pageNumber < 1) pageNumber = 1;
+
         SearchTerm = search;
-        Users = await _userService.GetPendingUsersAsync(search);
+        PageNumber = pageNumber;
+
+        var (users, totalCount) = await _userService.GetPendingUsersAsync(search, pageNumber, PageSize);
+        Users = users;
+        TotalCount = totalCount;
     }
 
     public async Task<IActionResult> OnPostDeleteAsync(int id)
@@ -28,6 +38,7 @@ public class IndexModel : PageModel
         TempData[success ? "Success" : "Error"] = success
             ? "Pending user deleted successfully."
             : "Failed to delete pending user.";
+
         return RedirectToPage();
     }
 }

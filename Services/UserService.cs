@@ -17,7 +17,7 @@ public interface IUserService
     Task<bool> ActivateUserAsync(int userId, int durationMonths, bool isDemo, Dictionary<string, bool> features, decimal finalAmount, decimal paidAmount);
 
     // Pending users
-    Task<List<PendingUser>> GetPendingUsersAsync(string? search);
+    Task<(List<PendingUser> Users, int TotalCount)> GetPendingUsersAsync(string? search, int page, int pageSize);
     Task<PendingUser?> GetPendingUserByIdAsync(int uniqueId);
     Task<bool> TransferPendingUserAsync(int uniqueId, decimal paidAmount, bool isDemo);
     Task<bool> DeletePendingUserAsync(int uniqueId);
@@ -325,13 +325,34 @@ public class UserService : IUserService
             using var conn = new SqlConnection(_mainConnectionString);
             await conn.OpenAsync();
 
-            var query = status
+            // 1) Update the user status and disabled_date
+            var userQuery = status
                 ? "UPDATE [um_v2.1].[dbo].[tbl_um_user] SET user_status = 1, disabled_date = NULL WHERE user_id_pk = @UserId"
                 : "UPDATE [um_v2.1].[dbo].[tbl_um_user] SET user_status = 0, disabled_date = GETDATE() WHERE user_id_pk = @UserId";
 
-            using var cmd = new SqlCommand(query, conn);
-            cmd.Parameters.AddWithValue("@UserId", userId);
-            return await cmd.ExecuteNonQueryAsync() > 0;
+            using (var cmd = new SqlCommand(userQuery, conn))
+            {
+                cmd.Parameters.AddWithValue("@UserId", userId);
+                var rows = await cmd.ExecuteNonQueryAsync();
+                if (rows == 0) return false;
+            }
+
+            // 2) On disable: close every open session for this user
+            if (!status)
+            {
+                var sessionQuery = @"
+                UPDATE [um_v2.1].[dbo].[tbl_um_user_session]
+                SET [logout_time] = ISNULL([logout_time], GETDATE()),
+                    [is_active] = 0
+                WHERE [user_id_pk] = @UserId
+                  AND ([logout_time] IS NULL OR [is_active] = 1)";
+
+                using var sessionCmd = new SqlCommand(sessionQuery, conn);
+                sessionCmd.Parameters.AddWithValue("@UserId", userId);
+                await sessionCmd.ExecuteNonQueryAsync();
+            }
+
+            return true;
         }
         catch (Exception ex)
         {
@@ -493,9 +514,12 @@ public class UserService : IUserService
     }
 
     // ==================== PENDING USERS ====================
-    public async Task<List<PendingUser>> GetPendingUsersAsync(string? search)
+    public async Task<(List<PendingUser> Users, int TotalCount)> GetPendingUsersAsync(
+        string? search, int page, int pageSize)
     {
         var users = new List<PendingUser>();
+        var totalCount = 0;
+
         try
         {
             using var conn = new SqlConnection(_registrationConnectionString);
@@ -504,24 +528,38 @@ public class UserService : IUserService
             var searchClause = "";
             if (!string.IsNullOrWhiteSpace(search))
             {
-                searchClause = @" WHERE CustomerName LIKE @Search OR Email LIKE @Search 
-                                 OR username LIKE @Search OR CompanyName LIKE @Search 
-                                 OR MobileNumber LIKE @Search";
+                searchClause = @" WHERE CustomerName LIKE @Search OR Email LIKE @Search
+                              OR username LIKE @Search OR CompanyName LIKE @Search
+                              OR MobileNumber LIKE @Search";
+            }
+
+            var countQuery = $@"SELECT COUNT(*)
+                            FROM [LadhaniTaxGuide].[dbo].[registration_online]
+                            {searchClause}";
+
+            using (var countCmd = new SqlCommand(countQuery, conn))
+            {
+                if (!string.IsNullOrWhiteSpace(search))
+                    countCmd.Parameters.AddWithValue("@Search", $"%{search}%");
+
+                totalCount = Convert.ToInt32(await countCmd.ExecuteScalarAsync());
             }
 
             var query = $@"
-                SELECT TOP 1000 
-                    [unique_id], [CustomerName], [username], [Email], [MobileNumber],
-                    [CompanyName], [SalespersonName], [date], [itax], [wtax], [stax],
-                    [sst], [fed], [customs], [companylaw], [ipLaw], [itrindia],
-                    [finalAmount], [duration]
-                FROM [LadhaniTaxGuide].[dbo].[registration_online]
-                {searchClause}
-                ORDER BY [date] DESC";
+            SELECT [unique_id], [CustomerName], [username], [Email], [MobileNumber],
+                   [CompanyName], [SalespersonName], [date], [itax], [wtax], [stax],
+                   [sst], [fed], [customs], [companylaw], [ipLaw], [itrindia],
+                   [finalAmount], [duration]
+            FROM [LadhaniTaxGuide].[dbo].[registration_online]
+            {searchClause}
+            ORDER BY [date] DESC
+            OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY";
 
             using var cmd = new SqlCommand(query, conn);
             if (!string.IsNullOrWhiteSpace(search))
                 cmd.Parameters.AddWithValue("@Search", $"%{search}%");
+            cmd.Parameters.AddWithValue("@Offset", (page - 1) * pageSize);
+            cmd.Parameters.AddWithValue("@PageSize", pageSize);
 
             using var reader = await cmd.ExecuteReaderAsync();
             while (await reader.ReadAsync())
@@ -545,8 +583,10 @@ public class UserService : IUserService
                     CompanyLaw = reader["companylaw"] != DBNull.Value && Convert.ToBoolean(reader["companylaw"]),
                     IpLaw = reader["ipLaw"] != DBNull.Value && Convert.ToBoolean(reader["ipLaw"]),
                     ItrIndia = reader["itrindia"] != DBNull.Value && Convert.ToBoolean(reader["itrindia"]),
-                    FinalAmount = reader["finalAmount"] != DBNull.Value ? Convert.ToDecimal(reader["finalAmount"]) : 0,
-                    Duration = reader["duration"] != DBNull.Value ? Convert.ToInt32(reader["duration"]) : 0
+                    FinalAmount = reader["finalAmount"] != DBNull.Value
+                        ? Convert.ToDecimal(reader["finalAmount"]) : 0,
+                    Duration = reader["duration"] != DBNull.Value
+                        ? Convert.ToInt32(reader["duration"]) : 0
                 });
             }
         }
@@ -554,7 +594,8 @@ public class UserService : IUserService
         {
             _logger.LogError(ex, "Error getting pending users");
         }
-        return users;
+
+        return (users, totalCount);
     }
 
     public async Task<PendingUser?> GetPendingUserByIdAsync(int uniqueId)
@@ -856,25 +897,48 @@ public class UserService : IUserService
 
     public async Task<int> ExpireOverdueAccountsAsync()
     {
+        var expiredCount = 0;
+
         try
         {
             using var conn = new SqlConnection(_mainConnectionString);
             await conn.OpenAsync();
 
-            var query = @"
-                UPDATE [um_v2.1].[dbo].[tbl_um_user]
-                SET user_status = 0, disabled_date = GETDATE()
-                WHERE user_status = 1
-                  AND expiry_date IS NOT NULL
-                  AND expiry_date < GETDATE()";
+            // 1) Expire active accounts whose expiry date has passed
+            var expireQuery = @"
+            UPDATE [um_v2.1].[dbo].[tbl_um_user]
+            SET user_status = 0,
+                disabled_date = ISNULL(disabled_date, expiry_date)
+            WHERE user_status = 1
+              AND expiry_date IS NOT NULL
+              AND expiry_date < GETDATE()";
 
-            using var cmd = new SqlCommand(query, conn);
-            return await cmd.ExecuteNonQueryAsync();
+            using (var cmd = new SqlCommand(expireQuery, conn))
+            {
+                expiredCount = await cmd.ExecuteNonQueryAsync();
+            }
+
+            // 2) Close open sessions for every disabled/expired user
+            var sessionQuery = @"
+            UPDATE s
+            SET s.logout_time = ISNULL(s.logout_time, GETDATE()),
+                s.is_active = 0
+            FROM [um_v2.1].[dbo].[tbl_um_user_session] s
+            INNER JOIN [um_v2.1].[dbo].[tbl_um_user] u
+                ON s.user_id_pk = u.user_id_pk
+            WHERE u.user_status = 0
+              AND (s.logout_time IS NULL OR s.is_active = 1)";
+
+            using (var cmd = new SqlCommand(sessionQuery, conn))
+            {
+                await cmd.ExecuteNonQueryAsync();
+            }
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error expiring overdue accounts");
-            return 0;
         }
+
+        return expiredCount;
     }
 }

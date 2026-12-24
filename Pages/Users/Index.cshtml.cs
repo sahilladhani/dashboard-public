@@ -16,10 +16,13 @@ public class IndexModel : PageModel
     public UserListViewModel UserList { get; private set; } = new();
     public string Mode { get; private set; } = "Current";
 
-    public async Task OnGetAsync(string mode = "Current", string? search = null, int page = 1)
+    public async Task OnGetAsync(string mode = "Current", string? search = null, int pageNumber = 1)
     {
+        if (pageNumber < 1) pageNumber = 1;
         Mode = mode;
-        var (users, totalCount) = await _userService.GetUsersAsync(mode, search, page, 25);
+
+        const int pageSize = 25;
+        var (users, totalCount) = await _userService.GetUsersAsync(mode, search, pageNumber, pageSize);
 
         UserList = new UserListViewModel
         {
@@ -27,7 +30,8 @@ public class IndexModel : PageModel
             Mode = mode,
             SearchTerm = search ?? "",
             TotalCount = totalCount,
-            PageNumber = page
+            PageNumber = pageNumber,
+            PageSize = pageSize
         };
     }
 

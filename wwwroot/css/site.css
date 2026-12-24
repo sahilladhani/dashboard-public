@@ -41,3 +41,12 @@ main {
 .navbar-nav {
     gap: 10px;
 }
+
+.nav-item {
+    border: 0.1px solid #ffffff40;
+    border-radius: 11px;
+}
+
+.nav-link {
+    margin: 0 10px;
+}

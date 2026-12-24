@@ -7,7 +7,7 @@
 <div class="d-flex justify-content-between align-items-center mb-4">
     <h2>
         <i class="bi bi-person-plus"></i> Pending Applications
-        <span class="badge bg-info">@Model.Users.Count</span>
+        <span class="badge bg-info">@Model.TotalCount</span>
     </h2>
 </div>
 
@@ -17,7 +17,8 @@
             <div class="col-md-6">
                 <div class="input-group">
                     <span class="input-group-text"><i class="bi bi-search"></i></span>
-                    <input type="text" name="search" value="@Model.SearchTerm" class="form-control" placeholder="Search pending applications..." />
+                    <input type="text" name="search" value="@Model.SearchTerm"
+                           class="form-control" placeholder="Search pending applications..." />
                     <button type="submit" class="btn btn-primary">Search</button>
                     @if (!string.IsNullOrEmpty(Model.SearchTerm))
                     {
@@ -27,6 +28,7 @@
             </div>
         </form>
     </div>
+
     <div class="table-responsive">
         <table class="table table-hover table-striped mb-0 align-middle">
             <thead class="table-light">
@@ -48,10 +50,12 @@
                 {
                     <tr>
                         <td colspan="10" class="text-center text-muted py-4">
-                            <i class="bi bi-inbox display-4 d-block mb-2"></i> No pending applications.
+                            <i class="bi bi-inbox display-4 d-block mb-2"></i>
+                            No pending applications.
                         </td>
                     </tr>
                 }
+
                 @foreach (var user in Model.Users)
                 {
                     <tr class="@(user.IsDemo ? "table-warning" : "")">
@@ -70,10 +74,15 @@
                         <td>@user.FinalAmount.ToString("N0")</td>
                         <td class="text-end">
                             <div class="btn-group btn-group-sm">
-                                <a asp-page="/PendingUsers/Transfer" asp-route-id="@user.UniqueId" class="btn btn-success">
+                                <a asp-page="/PendingUsers/Transfer"
+                                   asp-route-id="@user.UniqueId"
+                                   class="btn btn-success">
                                     <i class="bi bi-arrow-right-circle"></i> Transfer
                                 </a>
-                                <form method="post" asp-page-handler="Delete" asp-route-id="@user.UniqueId" class="d-inline">
+                                <form method="post"
+                                      asp-page-handler="Delete"
+                                      asp-route-id="@user.UniqueId"
+                                      class="d-inline">
                                     <button type="submit" class="btn btn-outline-danger"
                                             onclick="return confirm('Delete this pending application?');">
                                         <i class="bi bi-trash"></i>
@@ -86,4 +95,65 @@
             </tbody>
         </table>
     </div>
+
+    @if (Model.TotalPages > 1)
+    {
+        var current = Model.PageNumber;
+        var total = Model.TotalPages;
+        var start = Math.Max(1, current - 2);
+        var end = Math.Min(total, current + 2);
+
+        <div class="card-footer bg-white">
+            <nav aria-label="Pending users pagination">
+                <ul class="pagination pagination-sm mb-0 justify-content-center">
+                    <li class="page-item @(current <= 1 ? "disabled" : "")">
+                        <a class="page-link" asp-page="/PendingUsers/Index"
+                           asp-route-search="@Model.SearchTerm"
+                           asp-route-pageNumber="@(current - 1)">Previous</a>
+                    </li>
+
+                    @if (start > 1)
+                    {
+                        <li class="page-item">
+                            <a class="page-link" asp-page="/PendingUsers/Index"
+                               asp-route-search="@Model.SearchTerm"
+                               asp-route-pageNumber="1">1</a>
+                        </li>
+                        @if (start > 2)
+                        {
+                            <li class="page-item disabled"><span class="page-link">…</span></li>
+                        }
+                    }
+
+                    @for (int i = start; i <= end; i++)
+                    {
+                        <li class="page-item @(i == current ? "active" : "")">
+                            <a class="page-link" asp-page="/PendingUsers/Index"
+                               asp-route-search="@Model.SearchTerm"
+                               asp-route-pageNumber="@i">@i</a>
+                        </li>
+                    }
+
+                    @if (end < total)
+                    {
+                        @if (end < total - 1)
+                        {
+                            <li class="page-item disabled"><span class="page-link">…</span></li>
+                        }
+                        <li class="page-item">
+                            <a class="page-link" asp-page="/PendingUsers/Index"
+                               asp-route-search="@Model.SearchTerm"
+                               asp-route-pageNumber="@total">@total</a>
+                        </li>
+                    }
+
+                    <li class="page-item @(current >= total ? "disabled" : "")">
+                        <a class="page-link" asp-page="/PendingUsers/Index"
+                           asp-route-search="@Model.SearchTerm"
+                           asp-route-pageNumber="@(current + 1)">Next</a>
+                    </li>
+                </ul>
+            </nav>
+        </div>
+    }
 </div>
