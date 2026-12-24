@@ -37,3 +37,7 @@ main {
 .footer {
     margin-top: auto;
 }
+
+.navbar-nav {
+    gap: 10px;
+}

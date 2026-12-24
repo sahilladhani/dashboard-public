@@ -1,4 +1,8 @@
-﻿<!DOCTYPE html>
+﻿@{
+    var currentPage = ViewContext.RouteData.Values["page"]?.ToString() ?? "";
+    var currentMode = ViewContext.HttpContext.Request.Query["mode"].ToString();
+}
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="utf-8" />
@@ -14,38 +18,57 @@
         <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
             <div class="container-fluid">
                 <a class="navbar-brand" asp-page="/Dashboard/Index">
-                    <i class="bi bi-shield-lock"></i> LTGDashboard
+                    LTGDashboard
                 </a>
                 <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
                     <span class="navbar-toggler-icon"></span>
                 </button>
                 <div class="collapse navbar-collapse" id="navbarNav">
                     <ul class="navbar-nav me-auto">
-                        <li class="nav-item">
-                            <a class="nav-link" asp-page="/Dashboard/Index">
-                                <i class="bi bi-speedometer2"></i> Dashboard
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" asp-page="/Users/Index" asp-route-mode="Current">
-                                <i class="bi bi-people"></i> Active Users
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" asp-page="/Users/Index" asp-route-mode="UnusedDemos">
-                                <i class="bi bi-hourglass"></i> Unused Demos
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" asp-page="/PendingUsers/Index">
-                                <i class="bi bi-person-plus"></i> Pending
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" asp-page="/Users/Index" asp-route-mode="Expired">
-                                <i class="bi bi-person-x"></i> Expired
-                            </a>
-                        </li>
+                        @if (currentPage != "/Dashboard/Index")
+                        {
+                            <li class="nav-item">
+                                <a class="nav-link" asp-page="/Dashboard/Index">
+                                    <i class="bi bi-speedometer2"></i> Dashboard
+                                </a>
+                            </li>
+                        }
+
+                        @if (currentPage != "/Users/Index" || currentMode != "Current")
+                        {
+                            <li class="nav-item">
+                                <a class="nav-link" asp-page="/Users/Index" asp-route-mode="Current">
+                                    <i class="bi bi-people"></i> Active Users
+                                </a>
+                            </li>
+                        }
+
+                        @if (currentPage != "/Users/Index" || currentMode != "UnusedDemos")
+                        {
+                            <li class="nav-item">
+                                <a class="nav-link" asp-page="/Users/Index" asp-route-mode="UnusedDemos">
+                                    <i class="bi bi-hourglass"></i> Unused Demos
+                                </a>
+                            </li>
+                        }
+
+                        @if (currentPage != "/PendingUsers/Index")
+                        {
+                            <li class="nav-item">
+                                <a class="nav-link" asp-page="/PendingUsers/Index">
+                                    <i class="bi bi-person-plus"></i> Pending
+                                </a>
+                            </li>
+                        }
+
+                        @if (currentPage != "/Users/Index" || currentMode != "Expired")
+                        {
+                            <li class="nav-item">
+                                <a class="nav-link" asp-page="/Users/Index" asp-route-mode="Expired">
+                                    <i class="bi bi-person-x"></i> Expired
+                                </a>
+                            </li>
+                        }
                     </ul>
                     <ul class="navbar-nav">
                         <li class="nav-item dropdown">

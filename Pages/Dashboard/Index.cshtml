@@ -5,7 +5,6 @@
 }
 
 <div class="d-flex justify-content-between align-items-center mb-4">
-    <h2><i class="bi bi-speedometer2"></i> Dashboard</h2>
     <small class="text-muted">Last updated: @DateTime.Now.ToString("dd MMM yyyy HH:mm")</small>
 </div>
 
@@ -53,28 +52,5 @@
                 </div>
             </div>
         </a>
-    </div>
-</div>
-
-<div class="row mt-4">
-    <div class="col-12">
-        <div class="card shadow-sm">
-            <div class="card-header bg-white">
-                <h5 class="mb-0"><i class="bi bi-lightning"></i> Quick Actions</h5>
-            </div>
-            <div class="card-body">
-                <div class="d-flex flex-wrap gap-2">
-                    <a asp-page="/PendingUsers/Index" class="btn btn-primary">
-                        <i class="bi bi-person-plus"></i> Review Pending Applications
-                    </a>
-                    <a asp-page="/Users/Index" asp-route-mode="Current" class="btn btn-success">
-                        <i class="bi bi-people"></i> Manage Active Users
-                    </a>
-                    <a asp-page="/Users/Index" asp-route-mode="Expired" class="btn btn-danger">
-                        <i class="bi bi-person-x"></i> View Expired Accounts
-                    </a>
-                </div>
-            </div>
-        </div>
     </div>
 </div>
