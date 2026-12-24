@@ -1,101 +1,119 @@
-﻿using LTGDashboard.Models;
+﻿using System.Security.Claims;
+using LTGDashboard.Models;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
-using System.Security.Claims;
 
 namespace LTGDashboard.Services;
 
 public interface IAuthService
 {
-    Task<bool> ValidateCredentialsAsync(string username, string password);
-    Task SignInAsync(string username, bool isPersistent);
+    Task<LoginResult> ValidateCredentialsAsync(string username, string password);
+    Task SignInAsync(string username, bool rememberMe, string role,
+        int? salespersonId, string displayName);
     Task SignOutAsync();
+
+    int? GetCurrentSalespersonId();
+    string? GetCurrentRole();
+    string? GetCurrentDisplayName();
 }
 
 public class AuthService : IAuthService
 {
-    private readonly IConfiguration _configuration;
-    private readonly IHttpContextAccessor _httpContextAccessor;
-    private readonly ILogger<AuthService> _logger;
+    private readonly IHttpContextAccessor _http;
+    private readonly IConfiguration _config;
+    private readonly string _mainConn;
 
-    public AuthService(
-        IConfiguration configuration,
-        IHttpContextAccessor httpContextAccessor,
-        ILogger<AuthService> logger)
+    public AuthService(IHttpContextAccessor http, IConfiguration config)
     {
-        _configuration = configuration;
-        _httpContextAccessor = httpContextAccessor;
-        _logger = logger;
+        _http = http;
+        _config = config;
+        _mainConn = config.GetConnectionString("MainDb")
+            ?? throw new InvalidOperationException("MainDb not configured");
     }
 
-    public Task<bool> ValidateCredentialsAsync(string username, string password)
+    public async Task<LoginResult> ValidateCredentialsAsync(string username, string password)
     {
+        // 1) Config-based admin (kept for backward compatibility)
+        var adminUser = _config["AdminCredentials:Username"];
+        var adminPass = _config["AdminCredentials:Password"];
+        if (!string.IsNullOrEmpty(adminUser) &&
+            string.Equals(username, adminUser, StringComparison.OrdinalIgnoreCase) &&
+            password == adminPass)
+        {
+            return new LoginResult(true, "Admin", null, "Administrator");
+        }
+
+        // 2) Staff table (admin + salespersons)
         try
         {
-            // ⚠️ PLAIN-TEXT AUTH — FOR TESTING ONLY
-            // TODO: Switch to BCrypt.Net.BCrypt.Verify() before production
-            var adminUsername = _configuration["AdminCredentials:Username"];
-            var adminPassword = _configuration["AdminCredentials:Password"];
+            using var conn = new Microsoft.Data.SqlClient.SqlConnection(_mainConn);
+            await conn.OpenAsync();
 
-            if (string.IsNullOrEmpty(adminUsername) || string.IsNullOrEmpty(adminPassword))
+            const string query = @"
+                SELECT salesperson_id_pk, salesperson_name, password_hash, role
+                FROM [um_v2.1].[dbo].[tbl_um_salesperson]
+                WHERE login_username = @User AND is_active = 1";
+
+            using var cmd = new Microsoft.Data.SqlClient.SqlCommand(query, conn);
+            cmd.Parameters.AddWithValue("@User", username);
+
+            using var reader = await cmd.ExecuteReaderAsync();
+            if (await reader.ReadAsync())
             {
-                _logger.LogError("Admin credentials not configured. " +
-                    "Set AdminCredentials:Username and AdminCredentials:Password in appsettings.json");
-                return Task.FromResult(false);
+                var hash = reader["password_hash"]?.ToString() ?? "";
+                if (!string.IsNullOrEmpty(hash) && hash != "CHANGE_ME_HASH" &&
+                    BCrypt.Net.BCrypt.Verify(password, hash))
+                {
+                    return new LoginResult(
+                        true,
+                        reader["role"]?.ToString() ?? "Salesperson",
+                        Convert.ToInt32(reader["salesperson_id_pk"]),
+                        reader["salesperson_name"]?.ToString() ?? username);
+                }
             }
-
-            var isUsernameValid = string.Equals(username, adminUsername, StringComparison.OrdinalIgnoreCase);
-            var isPasswordValid = password == adminPassword;
-
-            if (isUsernameValid && isPasswordValid)
-            {
-                _logger.LogInformation("Login successful for user: {Username}", username);
-                return Task.FromResult(true);
-            }
-
-            _logger.LogWarning("Login failed for user: {Username}", username);
-            return Task.FromResult(false);
         }
-        catch (Exception ex)
+        catch
         {
-            _logger.LogError(ex, "Error validating credentials");
-            return Task.FromResult(false);
+            // log if you have a logger; returning failure is safe
         }
+
+        return new LoginResult(false, "", null, "");
     }
 
-    public async Task SignInAsync(string username, bool isPersistent)
+    public async Task SignInAsync(string username, bool rememberMe, string role,
+        int? salespersonId, string displayName)
     {
         var claims = new List<Claim>
         {
             new(ClaimTypes.Name, username),
-            new(ClaimTypes.Role, "Admin"),
-            new("LoginTime", DateTime.UtcNow.ToString("O"))
+            new(ClaimTypes.Role, role),
+            new("DisplayName", displayName)
         };
+        if (salespersonId.HasValue)
+            claims.Add(new Claim("SalespersonId", salespersonId.Value.ToString()));
 
-        var claimsIdentity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
+        var identity = new ClaimsIdentity(claims,
+            CookieAuthenticationDefaults.AuthenticationScheme);
+        var principal = new ClaimsPrincipal(identity);
 
-        var authProperties = new AuthenticationProperties
-        {
-            IsPersistent = isPersistent,
-            ExpiresUtc = isPersistent ? DateTimeOffset.UtcNow.AddDays(30) : null
-        };
-
-        var httpContext = _httpContextAccessor.HttpContext;
-        if (httpContext != null)
-        {
-            await httpContext.SignInAsync(
-                CookieAuthenticationDefaults.AuthenticationScheme,
-                new ClaimsPrincipal(claimsIdentity),
-                authProperties);
-        }
+        await _http.HttpContext!.SignInAsync(
+            CookieAuthenticationDefaults.AuthenticationScheme,
+            principal,
+            new AuthenticationProperties { IsPersistent = rememberMe });
     }
 
-    public async Task SignOutAsync()
+    public Task SignOutAsync() =>
+        _http.HttpContext!.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+
+    public int? GetCurrentSalespersonId()
     {
-        var httpContext = _httpContextAccessor.HttpContext;
-        if (httpContext != null)
-        {
-            await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-        }
+        var v = _http.HttpContext?.User.FindFirst("SalespersonId")?.Value;
+        return int.TryParse(v, out var id) ? id : null;
     }
+
+    public string? GetCurrentRole() =>
+        _http.HttpContext?.User.FindFirst(ClaimTypes.Role)?.Value;
+
+    public string? GetCurrentDisplayName() =>
+        _http.HttpContext?.User.FindFirst("DisplayName")?.Value;
 }

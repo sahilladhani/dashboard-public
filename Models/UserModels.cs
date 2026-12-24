@@ -9,6 +9,7 @@ namespace LTGDashboard.Models
     public class User
     {
         public int UserId { get; set; }
+        public int? SalespersonId { get; set; }
 
         [Required(ErrorMessage = "Name is required")]
         [StringLength(100)]
