@@ -1,8 +1,16 @@
-﻿using System.Security.Claims;
+﻿using LTGDashboard.Models;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using System.Security.Claims;
 
 namespace LTGDashboard.Services;
+
+public interface IAuthService
+{
+    Task<bool> ValidateCredentialsAsync(string username, string password);
+    Task SignInAsync(string username, bool isPersistent);
+    Task SignOutAsync();
+}
 
 public class AuthService : IAuthService
 {

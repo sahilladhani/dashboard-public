@@ -1,5 +1,7 @@
 ﻿using LTGDashboard.Services;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.RateLimiting;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -21,7 +23,7 @@ builder.Services.AddCors(options =>
               .AllowCredentials());
 });
 
-// Authentication — cookie auth, API-style (401/403 instead of redirects)
+// Authentication — cookie auth, API-style
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
     {
@@ -62,6 +64,31 @@ builder.Services.AddSession(options =>
     options.Cookie.IsEssential = true;
 });
 
+// Health checks
+builder.Services.AddHealthChecks();
+
+// Rate limiting — protects against abuse
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 100,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
+});
+
+// Kestrel request-size limits (1 MB for JSON APIs)
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.Limits.MaxRequestBodySize = 1 * 1024 * 1024; // 1 MB
+});
+
 var app = builder.Build();
 
 if (app.Environment.IsDevelopment())
@@ -89,6 +116,7 @@ app.UseCors("AllowFrontend");
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseSession();
+app.UseRateLimiter();
 
 // Security headers
 app.Use(async (context, next) =>
@@ -100,6 +128,7 @@ app.Use(async (context, next) =>
     await next();
 });
 
+app.MapHealthChecks("/health");
 app.MapControllers();
 
 app.Run();
