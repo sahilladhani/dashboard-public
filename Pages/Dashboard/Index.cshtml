@@ -61,7 +61,38 @@
         </a>
     </div>
 </div>
+@if (User.IsInRole("Admin"))
+{
+    <div class="row g-3 mt-1">
+        <div class="col-md-6">
+            <a asp-page="/Finance/Payments" class="text-decoration-none">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-body d-flex align-items-center gap-3">
+                        <i class="bi bi-cash-coin display-6 text-danger"></i>
+                        <div>
+                            <h5 class="mb-0">Payment Differences</h5>
+                            <small class="text-muted">Accounts where Expected ≠ Paid</small>
+                        </div>
+                    </div>
+                </div>
+            </a>
+        </div>
 
+        <div class="col-md-6">
+            <a asp-page="/Finance/Index" class="text-decoration-none">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-body d-flex align-items-center gap-3">
+                        <i class="bi bi-graph-up-arrow display-6 text-success"></i>
+                        <div>
+                            <h5 class="mb-0">Income Report</h5>
+                            <small class="text-muted">Monthly &amp; yearly Expected vs Paid</small>
+                        </div>
+                    </div>
+                </div>
+            </a>
+        </div>
+    </div>
+}
 @if (User.IsInRole("Admin"))
 {
     <div class="row mt-4">

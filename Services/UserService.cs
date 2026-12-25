@@ -177,6 +177,9 @@ public class UserService : IUserService
 
                 totalCount = Convert.ToInt32(await countCmd.ExecuteScalarAsync());
             }
+            var orderBy = mode == "Expired"
+    ? "ORDER BY COALESCE(u.[disabled_date], u.[expiry_date], u.[data_entered_date]) DESC, u.[user_id_pk] DESC"
+    : "ORDER BY u.[data_entered_date] DESC, u.[user_id_pk] DESC";
 
             var query = $@"
                 SELECT
@@ -197,7 +200,7 @@ public class UserService : IUserService
                 LEFT JOIN [um_v2.1].[dbo].[tbl_um_privilege] p
                     ON u.[user_id_pk] = p.[user_id_fk]
                 WHERE {whereClause}{searchClause}{scopeClause}
-                ORDER BY u.[data_entered_date] DESC, u.[user_id_pk] DESC
+                {orderBy}
                 OFFSET @Offset ROWS FETCH NEXT @PageSize ROWS ONLY";
 
             using var cmd = new SqlCommand(query, conn);

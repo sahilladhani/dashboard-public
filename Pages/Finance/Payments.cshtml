@@ -1,0 +1,144 @@
+﻿@page
+@model LTGDashboard.Pages.Finance.PaymentsModel
+@{
+    ViewData["Title"] = "Payment Differences";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2><i class="bi bi-cash-coin"></i> Payment Differences</h2>
+    <a asp-page="/Finance/Index" class="btn btn-secondary">
+        <i class="bi bi-graph-up"></i> Income Report
+    </a>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <div class="card border-0 shadow-sm">
+            <div class="card-body">
+                <small class="text-muted">Total Expected</small>
+                <h4 class="mb-0">PKR @Model.TotalExpected.ToString("N0")</h4>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card border-0 shadow-sm">
+            <div class="card-body">
+                <small class="text-muted">Total Paid</small>
+                <h4 class="mb-0">PKR @Model.TotalPaid.ToString("N0")</h4>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card border-0 shadow-sm">
+            <div class="card-body">
+                <small class="text-muted">Total Difference</small>
+                <h4 class="mb-0 @(Model.TotalDifference < 0 ? "text-danger" : "text-success")">
+                    PKR @Model.TotalDifference.ToString("N0")
+                </h4>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card shadow-sm">
+    <div class="card-header bg-white">
+        <form method="get" asp-page="/Finance/Payments" class="row g-2">
+            <div class="col-md-6">
+                <div class="input-group">
+                    <span class="input-group-text"><i class="bi bi-search"></i></span>
+                    <input type="text" name="search" value="@Model.Search"
+                           class="form-control"
+                           placeholder="Search by name, username, email, company..." />
+                    <button type="submit" class="btn btn-primary">Search</button>
+                    @if (!string.IsNullOrWhiteSpace(Model.Search))
+                    {
+                        <a asp-page="/Finance/Payments" class="btn btn-outline-secondary">Clear</a>
+                    }
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-hover table-striped mb-0 align-middle">
+            <thead class="table-light">
+                <tr>
+                    <th>ID</th>
+                    <th>Name</th>
+                    <th>Username</th>
+                    <th>Company</th>
+                    <th>Salesperson</th>
+                    <th>Status</th>
+                    <th>Expected</th>
+                    <th>Paid</th>
+                    <th>Difference</th>
+                    <th class="text-end">Update / View</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (!Model.Rows.Any())
+                {
+                    <tr>
+                        <td colspan="10" class="text-center text-muted py-4">
+                            <i class="bi bi-check-circle"></i>
+                            No payment differences found.
+                        </td>
+                    </tr>
+                }
+
+                @foreach (var row in Model.Rows)
+                {
+                    <tr>
+                        <td>@row.UserId</td>
+                        <td><strong>@row.FirstName</strong></td>
+                        <td>@row.UserName</td>
+                        <td>@row.CompanyName</td>
+                        <td>@row.SalespersonName</td>
+                        <td>
+                            <span class="badge @(row.UserStatus ? "bg-success" : "bg-danger")">
+                                @row.StatusText
+                            </span>
+                        </td>
+
+                        <td>PKR @row.Expected.ToString("N0")</td>
+                        <td>PKR @row.Paid.ToString("N0")</td>
+                        <td>
+                            <span class="badge @(row.IsOverpaid ? "bg-success" : "bg-danger")">
+                                @(row.IsOverpaid ? "+" : "")@row.Difference.ToString("N0")
+                            </span>
+                        </td>
+
+                        <td class="text-end">
+                            <div class="d-flex justify-content-end gap-2 align-items-start">
+                                <form method="post" asp-page-handler="Update"
+                                      asp-route-id="@row.UserId"
+                                      class="d-flex gap-1">
+                                    <input type="number" name="expected"
+                                           value="@row.Expected.ToString("0.##")"
+                                           step="0.01" min="0"
+                                           class="form-control form-control-sm"
+                                           style="width: 110px;" required
+                                           title="Expected amount" />
+                                    <input type="number" name="paid"
+                                           value="@row.Paid.ToString("0.##")"
+                                           step="0.01" min="0"
+                                           class="form-control form-control-sm"
+                                           style="width: 110px;" required
+                                           title="Paid amount" />
+                                    <button type="submit" class="btn btn-sm btn-primary">
+                                        <i class="bi bi-save"></i>
+                                    </button>
+                                </form>
+
+                                <a asp-page="/Users/Details" asp-route-id="@row.UserId"
+                                   class="btn btn-sm btn-outline-info">
+                                    <i class="bi bi-eye"></i>
+                                </a>
+                            </div>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>

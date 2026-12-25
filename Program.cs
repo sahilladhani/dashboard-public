@@ -112,6 +112,7 @@ builder.Services.AddAuthorization(options =>
 
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IUserService, UserService>();
+builder.Services.AddScoped<IFinanceService, FinanceService>();
 builder.Services.AddScoped<IReportService, ReportService>();
 builder.Services.AddHttpClient("GeoIp", client =>
 {

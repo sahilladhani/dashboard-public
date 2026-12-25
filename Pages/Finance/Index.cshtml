@@ -1,0 +1,147 @@
+﻿@page
+@model LTGDashboard.Pages.Finance.IndexModel
+@{
+    ViewData["Title"] = "Income Report";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2><i class="bi bi-graph-up-arrow"></i> Income Report</h2>
+    <a asp-page="/Finance/Payments" class="btn btn-secondary">
+        <i class="bi bi-cash-coin"></i> Payment Differences
+    </a>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <div class="card border-0 shadow-sm">
+            <div class="card-body">
+                <small class="text-muted">Total Expected Income</small>
+                <h4 class="mb-0">PKR @Model.TotalExpected.ToString("N0")</h4>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card border-0 shadow-sm">
+            <div class="card-body">
+                <small class="text-muted">Total Paid Income</small>
+                <h4 class="mb-0">PKR @Model.TotalPaid.ToString("N0")</h4>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card border-0 shadow-sm">
+            <div class="card-body">
+                <small class="text-muted">Total Difference</small>
+                <h4 class="mb-0 @(Model.TotalDifference < 0 ? "text-danger" : "text-success")">
+                    PKR @Model.TotalDifference.ToString("N0")
+                </h4>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white">
+        <h5 class="mb-0"><i class="bi bi-calendar3"></i> Yearly Income</h5>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-hover table-striped mb-0 align-middle">
+            <thead class="table-light">
+                <tr>
+                    <th>Year</th>
+                    <th>Accounts</th>
+                    <th>Expected</th>
+                    <th>Paid</th>
+                    <th>Difference</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (!Model.Yearly.Any())
+                {
+                    <tr>
+                        <td colspan="6" class="text-center text-muted py-4">
+                            No income data.
+                        </td>
+                    </tr>
+                }
+
+                @foreach (var row in Model.Yearly)
+                {
+                    <tr>
+                        <td><strong>@row.Year</strong></td>
+                        <td>@row.Accounts</td>
+                        <td>PKR @row.Expected.ToString("N0")</td>
+                        <td>PKR @row.Paid.ToString("N0")</td>
+                        <td>
+                            <span class="badge @(row.Difference < 0 ? "bg-danger" : "bg-success")">
+                                @row.Difference.ToString("N0")
+                            </span>
+                        </td>
+                        <td class="text-end">
+                            <a asp-page="/Finance/Period" asp-route-year="@row.Year"
+                               class="btn btn-sm btn-outline-primary">
+                                <i class="bi bi-eye"></i> View
+                            </a>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card shadow-sm">
+    <div class="card-header bg-white">
+        <h5 class="mb-0"><i class="bi bi-calendar-month"></i> Monthly Income</h5>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-hover table-striped mb-0 align-middle">
+            <thead class="table-light">
+                <tr>
+                    <th>Month</th>
+                    <th>Accounts</th>
+                    <th>Expected</th>
+                    <th>Paid</th>
+                    <th>Difference</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (!Model.Monthly.Any())
+                {
+                    <tr>
+                        <td colspan="6" class="text-center text-muted py-4">
+                            No income data.
+                        </td>
+                    </tr>
+                }
+
+                @foreach (var row in Model.Monthly)
+                {
+                    <tr>
+                        <td><strong>@row.Period</strong></td>
+                        <td>@row.Accounts</td>
+                        <td>PKR @row.Expected.ToString("N0")</td>
+                        <td>PKR @row.Paid.ToString("N0")</td>
+                        <td>
+                            <span class="badge @(row.Difference < 0 ? "bg-danger" : "bg-success")">
+                                @row.Difference.ToString("N0")
+                            </span>
+                        </td>
+                        <td class="text-end">
+                            <a asp-page="/Finance/Period"
+                               asp-route-year="@row.Year"
+                               asp-route-month="@row.Month"
+                               class="btn btn-sm btn-outline-primary">
+                                <i class="bi bi-eye"></i> View
+                            </a>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
