@@ -12,13 +12,18 @@ public class DetailsModel : PageModel
 {
     private readonly IUserService _userService;
     private readonly IAuthService _authService;
+    private readonly IClientInfoService _clientInfo;
     private readonly ILogger<DetailsModel> _logger;
 
-    public DetailsModel(IUserService userService, IAuthService authService,
+    public DetailsModel(
+        IUserService userService,
+        IAuthService authService,
+        IClientInfoService clientInfo,
         ILogger<DetailsModel> logger)
     {
         _userService = userService;
         _authService = authService;
+        _clientInfo = clientInfo;
         _logger = logger;
     }
 
@@ -28,6 +33,9 @@ public class DetailsModel : PageModel
     public List<PrintLog> PrintLogs { get; private set; } = new();
     public List<ModuleInfo> Modules { get; private set; } = new();
     public SelectList Salespersons { get; private set; } = default!;
+
+    public bool IsOnline { get; private set; }
+    public int? DaysLeft { get; private set; }
 
     [BindProperty]
     public User Input { get; set; } = new();
@@ -39,31 +47,37 @@ public class DetailsModel : PageModel
     {
         var salespersonId = _authService.GetCurrentSalespersonId();
         var user = await _userService.GetUserByIdAsync(id, salespersonId);
-        if (user == null) return NotFound();
+
+        if (user == null)
+            return NotFound();
 
         await LoadAsync(user);
         return Page();
     }
 
-    public async Task<IActionResult> OnPostAsync(int id)
+    public async Task<IActionResult> OnPostSaveUserInfoAsync(int id)
     {
         if (!base.User.IsInRole("Admin"))
             return Forbid();
 
-        var userId = Input.UserId > 0 ? Input.UserId : id;
+        var userId = id > 0 ? id : Input.UserId;
         var existing = await _userService.GetUserByIdAsync(userId, null);
-        if (existing == null) return NotFound();
 
-        // Non-editable fields: force the original values back.
+        if (existing == null)
+            return NotFound();
+
+        // These fields are not editable on this form.
         Input.UserId = userId;
         Input.UserName = existing.UserName;
         Input.FinalAmount = existing.FinalAmount;
+        Input.UserStatus = existing.UserStatus;
 
-        // Resolve the selected salesperson name from the dropdown id.
+        // Salesperson name must come from the dropdown id.
         if (Input.SalespersonId.HasValue)
         {
             var list = await _userService.GetSalespersonsAsync();
             var selected = list.FirstOrDefault(s => s.Id == Input.SalespersonId.Value);
+
             if (selected == null)
             {
                 Input.SalespersonId = existing.SalespersonId;
@@ -80,26 +94,71 @@ public class DetailsModel : PageModel
         }
 
         var ok = await _userService.UpdateUserAsync(Input);
+
         if (!ok)
         {
-            TempData["Error"] = "Failed to update user.";
+            TempData["Error"] = "Failed to update user information.";
             return RedirectToPage(new { id = userId });
         }
 
-        // Status changed? This also sets/clears disabled_date and closes sessions.
-        if (Input.UserStatus != existing.UserStatus)
-            await _userService.UpdateUserStatusAsync(userId, Input.UserStatus);
-
-        // Paid amount changed? Expected amount stays as-is.
         if (Input.PaidAmount != existing.PaidAmount)
-            await _userService.UpdateUserFinancialsAsync(userId, existing.FinalAmount, Input.PaidAmount);
+        {
+            await _userService.UpdateUserFinancialsAsync(
+                userId,
+                existing.FinalAmount,
+                Input.PaidAmount);
+        }
 
-        // Feature checkboxes
-        if (Features != null && Features.Count > 0)
-            await _userService.UpdateUserFeaturesAsync(userId, Features);
-
-        TempData["Success"] = "User updated successfully.";
+        TempData["Success"] = "User information updated successfully.";
         return RedirectToPage(new { id = userId });
+    }
+
+    public async Task<IActionResult> OnPostSaveFeaturesAsync(int id)
+    {
+        if (!base.User.IsInRole("Admin"))
+            return Forbid();
+
+        var existing = await _userService.GetUserByIdAsync(id, null);
+        if (existing == null)
+            return NotFound();
+
+        var modules = await _userService.GetModulesAsync();
+        var normalized = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var module in modules)
+        {
+            if (string.IsNullOrEmpty(module.PrivilegeColumn))
+                continue;
+
+            normalized[module.PrivilegeColumn] =
+                Features != null &&
+                Features.TryGetValue(module.PrivilegeColumn, out var value) &&
+                value;
+        }
+
+        await _userService.UpdateUserFeaturesAsync(id, normalized);
+
+        TempData["Success"] = "Features updated successfully.";
+        return RedirectToPage(new { id });
+    }
+
+    public async Task<IActionResult> OnPostToggleStatusAsync(int id)
+    {
+        if (!base.User.IsInRole("Admin"))
+            return Forbid();
+
+        var existing = await _userService.GetUserByIdAsync(id, null);
+        if (existing == null)
+            return NotFound();
+
+        var newStatus = !existing.UserStatus;
+        var ok = await _userService.UpdateUserStatusAsync(id, newStatus);
+
+        TempData[ok ? "Success" : "Error"] = ok
+            ? (newStatus ? "Account enabled." : "Account disabled.")
+            : "Failed to update account status.";
+
+        return RedirectToPage(new { id });
     }
 
     private async Task LoadAsync(User user)
@@ -109,6 +168,15 @@ public class DetailsModel : PageModel
 
         PasswordHistory = await _userService.GetPasswordResetHistoryAsync(user.UserId);
         LoginHistory = await _userService.GetLoginHistoryAsync(user.UserId);
+
+        await _clientInfo.EnrichLoginHistoryAsync(LoginHistory);
+
+        IsOnline = LoginHistory.Any(x => x.IsActive);
+
+        DaysLeft = user.ExpiryDate.HasValue
+            ? (int)(user.ExpiryDate.Value.Date - DateTime.Today).TotalDays
+            : null;
+
         PrintLogs = await _userService.GetPrintLogAsync(user.UserId);
         Modules = await _userService.GetModulesAsync();
 
@@ -121,11 +189,15 @@ public class DetailsModel : PageModel
     private static Dictionary<string, bool> BuildFeatures(User user, List<ModuleInfo> modules)
     {
         var dict = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+
         foreach (var m in modules)
         {
-            if (string.IsNullOrEmpty(m.PrivilegeColumn)) continue;
+            if (string.IsNullOrEmpty(m.PrivilegeColumn))
+                continue;
+
             dict[m.PrivilegeColumn] = GetFeatureValue(user, m.PrivilegeColumn);
         }
+
         return dict;
     }
 

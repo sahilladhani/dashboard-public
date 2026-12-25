@@ -112,7 +112,12 @@ builder.Services.AddAuthorization(options =>
 
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IUserService, UserService>();
+builder.Services.AddHttpClient("GeoIp", client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(3);
+});
 
+builder.Services.AddSingleton<IClientInfoService, ClientInfoService>();
 builder.Services.AddDistributedMemoryCache();
 
 builder.Services.AddSession(options =>
