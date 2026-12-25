@@ -11,6 +11,7 @@ public interface IClientInfoService
 {
     string GetDevice(string? userAgent);
     Task EnrichLoginHistoryAsync(List<LoginHistory> logs, int maxLookups = 100);
+    Task EnrichOnlineUsersAsync(List<OnlineUser> users, int maxLookups = 100);
 }
 
 public class ClientInfoService : IClientInfoService
@@ -61,8 +62,7 @@ public class ClientInfoService : IClientInfoService
 
     public async Task EnrichLoginHistoryAsync(List<LoginHistory> logs, int maxLookups = 100)
     {
-        if (logs.Count == 0)
-            return;
+        if (logs.Count == 0) return;
 
         foreach (var log in logs)
         {
@@ -78,8 +78,7 @@ public class ClientInfoService : IClientInfoService
             .Take(maxLookups)
             .ToList();
 
-        if (publicIps.Count == 0)
-            return;
+        if (publicIps.Count == 0) return;
 
         var locations = await GetLocationsAsync(publicIps);
 
@@ -88,6 +87,36 @@ public class ClientInfoService : IClientInfoService
             var ip = NormalizeIp(log.IpAddress);
             if (ip != null && locations.TryGetValue(ip, out var location))
                 log.Location = location;
+        }
+    }
+
+    public async Task EnrichOnlineUsersAsync(List<OnlineUser> users, int maxLookups = 100)
+    {
+        if (users.Count == 0) return;
+
+        foreach (var u in users)
+        {
+            u.Device = GetDevice(u.UserAgent);
+            u.Location = DescribeNonPublic(u.IpAddress) ?? "-";
+        }
+
+        var publicIps = users
+            .Select(u => NormalizeIp(u.IpAddress))
+            .Where(ip => ip != null && IsPublicIp(IPAddress.Parse(ip)))
+            .Select(ip => ip!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(maxLookups)
+            .ToList();
+
+        if (publicIps.Count == 0) return;
+
+        var locations = await GetLocationsAsync(publicIps);
+
+        foreach (var u in users)
+        {
+            var ip = NormalizeIp(u.IpAddress);
+            if (ip != null && locations.TryGetValue(ip, out var location))
+                u.Location = location;
         }
     }
 
@@ -105,8 +134,7 @@ public class ClientInfoService : IClientInfoService
                 toLookup.Add(ip);
         }
 
-        if (toLookup.Count == 0)
-            return result;
+        if (toLookup.Count == 0) return result;
 
         var client = _httpClientFactory.CreateClient("GeoIp");
 
@@ -125,21 +153,18 @@ public class ClientInfoService : IClientInfoService
                 }
 
                 var items = await response.Content.ReadFromJsonAsync<List<GeoIpResult>>();
-                if (items == null)
-                    continue;
+                if (items == null) continue;
 
                 foreach (var item in items)
                 {
-                    if (string.IsNullOrWhiteSpace(item.Query))
-                        continue;
+                    if (string.IsNullOrWhiteSpace(item.Query)) continue;
 
                     var location = item.Status?.Equals("success", StringComparison.OrdinalIgnoreCase) == true
                         ? string.Join(", ", new[] { item.City, item.RegionName, item.Country }
                             .Where(s => !string.IsNullOrWhiteSpace(s)))
                         : "Unknown";
 
-                    if (string.IsNullOrWhiteSpace(location))
-                        location = "Unknown";
+                    if (string.IsNullOrWhiteSpace(location)) location = "Unknown";
 
                     var key = NormalizeIp(item.Query) ?? item.Query;
                     result[key] = location;
@@ -164,8 +189,7 @@ public class ClientInfoService : IClientInfoService
     private static string? DescribeNonPublic(string? rawIp)
     {
         var normalized = NormalizeIp(rawIp);
-        if (normalized == null)
-            return "-";
+        if (normalized == null) return "-";
 
         var ip = IPAddress.Parse(normalized);
         return IsPublicIp(ip) ? null : "Local / private";
@@ -173,13 +197,11 @@ public class ClientInfoService : IClientInfoService
 
     private static string? NormalizeIp(string? raw)
     {
-        if (string.IsNullOrWhiteSpace(raw))
-            return null;
+        if (string.IsNullOrWhiteSpace(raw)) return null;
 
         var value = raw.Trim();
         var percentIndex = value.IndexOf('%');
-        if (percentIndex >= 0)
-            value = value[..percentIndex];
+        if (percentIndex >= 0) value = value[..percentIndex];
 
         if (value.StartsWith("::ffff:", StringComparison.OrdinalIgnoreCase))
             value = value[7..];
@@ -189,23 +211,19 @@ public class ClientInfoService : IClientInfoService
 
     private static bool IsPublicIp(IPAddress ip)
     {
-        if (ip.IsIPv4MappedToIPv6)
-            ip = ip.MapToIPv4();
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
 
-        if (IPAddress.IsLoopback(ip))
-            return false;
+        if (IPAddress.IsLoopback(ip)) return false;
 
         if (ip.AddressFamily == AddressFamily.InterNetwork)
         {
             var b = ip.GetAddressBytes();
-
             if (b[0] == 10) return false;
             if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) return false;
             if (b[0] == 192 && b[1] == 168) return false;
             if (b[0] == 169 && b[1] == 254) return false;
             if (b[0] == 127) return false;
             if (b[0] == 0) return false;
-
             return true;
         }
 

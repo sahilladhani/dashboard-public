@@ -70,7 +70,14 @@
                                 </a>
                             </li>
                         }
-
+                        @if (User.IsInRole("Admin") && currentPage != "/Reports/Index")
+                        {
+                            <li class="nav-item">
+                                <a class="nav-link" asp-page="/Reports/Index">
+                                    <i class="bi bi-exclamation-circle"></i> Reports
+                                </a>
+                            </li>
+                        }
                         @if (currentPage != "/Users/Index" || currentMode != "Expired")
                         {
                             <li class="nav-item">

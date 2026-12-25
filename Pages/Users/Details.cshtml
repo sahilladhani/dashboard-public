@@ -7,6 +7,7 @@
     var loginHistory = Model.LoginHistory;
     var printLogs = Model.PrintLogs;
     var modules = Model.Modules;
+    var reports = Model.Reports;
 }
 
 @* STATUS AT THE TOP — separate coloured area *@
@@ -15,11 +16,14 @@
         <i class="bi @(Model.User.UserStatus ? "bi-check-circle-fill" : "bi-slash-circle-fill")"></i>
         <strong>Account Status:</strong> @Model.User.StatusText
     </div>
+
     @if (canEdit)
     {
-        <form method="post" asp-page-handler="ToggleStatus" asp-route-id="@Model.User.UserId" class="m-0"
+        <form method="post" asp-page-handler="ToggleStatus"
+              asp-route-id="@Model.User.UserId" class="m-0"
               onsubmit="return confirm('@(Model.User.UserStatus ? "Disable this account?" : "Enable this account?")');">
-            <button type="submit" class="btn btn-sm @(Model.User.UserStatus ? "btn-outline-danger" : "btn-outline-success")">
+            <button type="submit"
+                    class="btn btn-sm @(Model.User.UserStatus ? "btn-outline-danger" : "btn-outline-success")">
                 @(Model.User.UserStatus ? "Disable Account" : "Enable Account")
             </button>
         </form>
@@ -90,7 +94,7 @@
     </a>
 </div>
 
-@* USER INFORMATION — read-only by default, edit in a collapsible panel *@
+@* USER INFORMATION — read-only by default *@
 <div class="card shadow-sm mb-4">
     <div class="card-header bg-white d-flex justify-content-between align-items-center">
         <h5 class="mb-0"><i class="bi bi-person"></i> User Information</h5>
@@ -148,7 +152,8 @@
     {
         <div class="collapse" id="userInfoEdit">
             <div class="card-body border-top">
-                <form method="post" asp-page-handler="SaveUserInfo" asp-route-id="@Model.User.UserId">
+                <form method="post" asp-page-handler="SaveUserInfo"
+                      asp-route-id="@Model.User.UserId">
                     <input type="hidden" asp-for="Input.UserId" />
 
                     <div class="row g-3">
@@ -159,7 +164,8 @@
 
                         <div class="col-md-6">
                             <label class="form-label">Username</label>
-                            <input class="form-control" value="@Model.User.UserName" readonly />
+                            <input class="form-control"
+                                   value="@Model.User.UserName" readonly />
                         </div>
 
                         <div class="col-md-6">
@@ -179,34 +185,44 @@
 
                         <div class="col-md-6">
                             <label class="form-label">Salesperson</label>
-                            <select asp-for="Input.SalespersonId" asp-items="Model.Salespersons" class="form-select">
+                            <select asp-for="Input.SalespersonId"
+                                    asp-items="Model.Salespersons" class="form-select">
                                 <option value="">Other / Unassigned</option>
                             </select>
                         </div>
 
                         <div class="col-md-6">
                             <label class="form-label">Paid Amount</label>
-                            <input asp-for="Input.PaidAmount" class="form-control" type="number" step="0.01" />
+                            <input asp-for="Input.PaidAmount" class="form-control"
+                                   type="number" step="0.01" />
                         </div>
 
                         <div class="col-md-6">
                             <label class="form-label">Created</label>
-                            <input class="form-control" value="@(Model.User.DataEnteredDate?.ToString("dd MMM yyyy HH:mm") ?? "-")" readonly />
+                            <input class="form-control"
+                                   value="@(Model.User.DataEnteredDate?.ToString("dd MMM yyyy HH:mm") ?? "-")"
+                                   readonly />
                         </div>
 
                         <div class="col-md-6">
                             <label class="form-label">Expiry</label>
-                            <input class="form-control" value="@(Model.User.ExpiryDate?.ToString("dd MMM yyyy") ?? "-")" readonly />
+                            <input class="form-control"
+                                   value="@(Model.User.ExpiryDate?.ToString("dd MMM yyyy") ?? "-")"
+                                   readonly />
                         </div>
 
                         <div class="col-md-6">
                             <label class="form-label">Disabled On</label>
-                            <input class="form-control" value="@(Model.User.DisabledDate?.ToString("dd MMM yyyy HH:mm") ?? "-")" readonly />
+                            <input class="form-control"
+                                   value="@(Model.User.DisabledDate?.ToString("dd MMM yyyy HH:mm") ?? "-")"
+                                   readonly />
                         </div>
 
                         <div class="col-md-6">
                             <label class="form-label">Expected Amount</label>
-                            <input class="form-control" value="@Model.User.FinalAmount.ToString("N0")" readonly />
+                            <input class="form-control"
+                                   value="@Model.User.FinalAmount.ToString("N0")"
+                                   readonly />
                         </div>
                     </div>
 
@@ -258,7 +274,8 @@
                 };
 
                 <span class="badge @(isActive ? "bg-success" : "bg-secondary") fs-6">
-                    <i class="bi @(isActive ? "bi-check-circle" : "bi-x-circle")"></i> @module.ModuleName
+                    <i class="bi @(isActive ? "bi-check-circle" : "bi-x-circle")"></i>
+                    @module.ModuleName
                 </span>
             }
         </div>
@@ -268,23 +285,24 @@
     {
         <div class="collapse" id="featuresEdit">
             <div class="card-body border-top">
-                <form method="post" asp-page-handler="SaveFeatures" asp-route-id="@Model.User.UserId">
+                <form method="post" asp-page-handler="SaveFeatures"
+                      asp-route-id="@Model.User.UserId">
                     <div class="row g-2">
                         @foreach (var module in modules)
                         {
-                            if (string.IsNullOrEmpty(module.PrivilegeColumn))
-                                continue;
+                            if (string.IsNullOrEmpty(module.PrivilegeColumn)) continue;
 
-                            var isChecked = Model.Features.TryGetValue(module.PrivilegeColumn, out var value) && value;
+                            var isChecked =
+                            Model.Features.TryGetValue(module.PrivilegeColumn, out var value) && value;
 
                             <div class="col-md-4">
                                 <div class="form-check">
                                     <input type="checkbox" class="form-check-input"
                                            id="feature_@module.PrivilegeColumn"
                                            name="Features[@module.PrivilegeColumn]"
-                                           value="true"
-                                           checked="@isChecked" />
-                                    <label class="form-check-label" for="feature_@module.PrivilegeColumn">
+                                           value="true" checked="@isChecked" />
+                                    <label class="form-check-label"
+                                           for="feature_@module.PrivilegeColumn">
                                         @module.ModuleName
                                     </label>
                                 </div>
@@ -307,14 +325,87 @@
     }
 </div>
 
-@* LOGIN HISTORY — shortened session id, device, location *@
+@* PROBLEM REPORTS — read-only list for this user *@
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white">
+        <a class="text-decoration-none text-dark d-flex justify-content-between align-items-center"
+           data-bs-toggle="collapse" href="#userReportsCollapse"
+           role="button" aria-expanded="false" aria-controls="userReportsCollapse">
+            <h5 class="mb-0">
+                <i class="bi bi-exclamation-circle"></i> Problem Reports
+                <span class="badge bg-secondary ms-1">@reports.Count</span>
+            </h5>
+            <i class="bi bi-chevron-down"></i>
+        </a>
+    </div>
+
+    <div id="userReportsCollapse" class="collapse">
+        <div class="table-responsive">
+            <table class="table table-sm table-hover mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>ID</th>
+                        <th>Category</th>
+                        <th>Subject</th>
+                        <th>Status</th>
+                        <th>Created</th>
+                        <th>Replies</th>
+                        <th class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (!reports.Any())
+                    {
+                        <tr>
+                            <td colspan="7" class="text-center text-muted py-3">
+                                No reports submitted by this user.
+                            </td>
+                        </tr>
+                    }
+
+                    @foreach (var r in reports)
+                    {
+                        var badge = r.Status switch
+                        {
+                            "Pending" => "bg-warning text-dark",
+                            "In Progress" => "bg-info text-dark",
+                            "Resolved" => "bg-success",
+                            "Closed" => "bg-secondary",
+                            _ => "bg-secondary"
+                        };
+
+                        <tr>
+                            <td>@r.ReportId</td>
+                            <td>@r.Category</td>
+                            <td>@r.Subject</td>
+                            <td><span class="badge @badge">@r.Status</span></td>
+                            <td>@(r.CreatedDate?.ToString("dd MMM yyyy HH:mm") ?? "-")</td>
+                            <td>@r.ReplyCount</td>
+                            <td class="text-end">
+                                @if (User.IsInRole("Admin"))
+                                {
+                                    <a asp-page="/Reports/Details" asp-route-id="@r.ReportId"
+                                       class="btn btn-sm btn-outline-primary">
+                                        <i class="bi bi-eye"></i> Open
+                                    </a>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+@* LOGIN HISTORY — shortened session id, location, device *@
 <div class="row g-4">
     <div class="col-12">
         <div class="card shadow-sm">
             <div class="card-header bg-white">
                 <a class="text-decoration-none text-dark d-flex justify-content-between align-items-center"
-                   data-bs-toggle="collapse" href="#loginHistoryCollapse" role="button"
-                   aria-expanded="false" aria-controls="loginHistoryCollapse">
+                   data-bs-toggle="collapse" href="#loginHistoryCollapse"
+                   role="button" aria-expanded="false" aria-controls="loginHistoryCollapse">
                     <h5 class="mb-0">
                         <i class="bi bi-clock-history"></i> Login History
                         <span class="badge bg-secondary ms-1">@loginHistory.Count</span>
@@ -341,7 +432,9 @@
                             @if (!loginHistory.Any())
                             {
                                 <tr>
-                                    <td colspan="7" class="text-center text-muted py-3">No login history.</td>
+                                    <td colspan="7" class="text-center text-muted py-3">
+                                        No login history.
+                                    </td>
                                 </tr>
                             }
 
@@ -370,13 +463,13 @@
         </div>
     </div>
 
-    @* PASSWORD RESET HISTORY — unchanged *@
+    @* PASSWORD RESET HISTORY *@
     <div class="col-12">
         <div class="card shadow-sm">
             <div class="card-header bg-white">
                 <a class="text-decoration-none text-dark d-flex justify-content-between align-items-center"
-                   data-bs-toggle="collapse" href="#passwordResetCollapse" role="button"
-                   aria-expanded="false" aria-controls="passwordResetCollapse">
+                   data-bs-toggle="collapse" href="#passwordResetCollapse"
+                   role="button" aria-expanded="false" aria-controls="passwordResetCollapse">
                     <h5 class="mb-0">
                         <i class="bi bi-key"></i> Password Reset History
                         <span class="badge bg-secondary ms-1">@passwordHistory.Count</span>
@@ -403,7 +496,9 @@
                             @if (!passwordHistory.Any())
                             {
                                 <tr>
-                                    <td colspan="7" class="text-center text-muted py-3">No password reset history.</td>
+                                    <td colspan="7" class="text-center text-muted py-3">
+                                        No password reset history.
+                                    </td>
                                 </tr>
                             }
 
@@ -426,13 +521,13 @@
         </div>
     </div>
 
-    @* PRINT LOG — unchanged *@
+    @* PRINT LOG *@
     <div class="col-12">
         <div class="card shadow-sm">
             <div class="card-header bg-white">
                 <a class="text-decoration-none text-dark d-flex justify-content-between align-items-center"
-                   data-bs-toggle="collapse" href="#printLogCollapse" role="button"
-                   aria-expanded="false" aria-controls="printLogCollapse">
+                   data-bs-toggle="collapse" href="#printLogCollapse"
+                   role="button" aria-expanded="false" aria-controls="printLogCollapse">
                     <h5 class="mb-0">
                         <i class="bi bi-printer"></i> Print Log
                         <span class="badge bg-secondary ms-1">@printLogs.Count</span>
@@ -456,7 +551,9 @@
                             @if (!printLogs.Any())
                             {
                                 <tr>
-                                    <td colspan="4" class="text-center text-muted py-3">No print log entries.</td>
+                                    <td colspan="4" class="text-center text-muted py-3">
+                                        No print log entries.
+                                    </td>
                                 </tr>
                             }
 

@@ -12,4 +12,7 @@ public class OnlineUser
     public DateTime? LoginTime { get; set; }
     public string? IpAddress { get; set; }
     public string? UserAgent { get; set; }
+
+    public string Device { get; set; } = string.Empty;
+    public string Location { get; set; } = string.Empty;
 }

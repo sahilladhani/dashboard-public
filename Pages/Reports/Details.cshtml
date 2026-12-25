@@ -1,0 +1,121 @@
+﻿@page
+@model LTGDashboard.Pages.Reports.DetailsModel
+@{
+    ViewData["Title"] = "Report Details";
+    var badge = Model.Report.Status switch
+    {
+        "Pending" => "bg-warning text-dark",
+        "In Progress" => "bg-info text-dark",
+        "Resolved" => "bg-success",
+        "Closed" => "bg-secondary",
+        _ => "bg-secondary"
+    };
+}
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2><i class="bi bi-exclamation-circle"></i> Report #@Model.Report.ReportId</h2>
+    <a asp-page="/Reports/Index" class="btn btn-secondary">
+        <i class="bi bi-arrow-left"></i> Back to Reports
+    </a>
+</div>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center">
+        <h5 class="mb-0">@Model.Report.Subject</h5>
+        <span class="badge @badge">@Model.Report.Status</span>
+    </div>
+    <div class="card-body">
+        <dl class="row mb-0">
+            <dt class="col-sm-3">User</dt>
+            <dd class="col-sm-9">
+                @Model.Report.UserName
+                <small class="text-muted">(@Model.Report.UserEmail)</small>
+            </dd>
+
+            <dt class="col-sm-3">Category</dt>
+            <dd class="col-sm-9">@Model.Report.Category</dd>
+
+            <dt class="col-sm-3">Created</dt>
+            <dd class="col-sm-9">@(Model.Report.CreatedDate?.ToString("dd MMM yyyy HH:mm") ?? "-")</dd>
+
+            <dt class="col-sm-3">Last Updated</dt>
+            <dd class="col-sm-9">@(Model.Report.UpdatedDate?.ToString("dd MMM yyyy HH:mm") ?? "-")</dd>
+
+            <dt class="col-sm-3">Description</dt>
+            <dd class="col-sm-9" style="white-space: pre-wrap;">@Model.Report.Description</dd>
+        </dl>
+    </div>
+</div>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white">
+        <h5 class="mb-0">
+            <i class="bi bi-chat-dots"></i> Replies
+            <span class="badge bg-secondary ms-1">@Model.Replies.Count</span>
+        </h5>
+    </div>
+    <div class="card-body">
+        @if (!Model.Replies.Any())
+        {
+            <p class="text-muted mb-0">No replies yet.</p>
+        }
+
+        @foreach (var reply in Model.Replies)
+        {
+            <div class="border rounded p-3 mb-3 @(reply.IsAdminReply ? "bg-light" : "")">
+                <div class="d-flex justify-content-between">
+                    <strong>
+                        @if (reply.IsAdminReply)
+                        {
+                            <i class="bi bi-shield-check"></i>
+                            <span>Admin</span>
+                            @if (!string.IsNullOrWhiteSpace(reply.AdminName))
+                            {
+                                <span> · @reply.AdminName</span>
+                            }
+                        }
+                        else
+                        {
+                            <i class="bi bi-person"></i>
+                            <span>User</span>
+                        }
+                    </strong>
+                    <small class="text-muted">
+                        @(reply.CreatedDate?.ToString("dd MMM yyyy HH:mm") ?? "-")
+                    </small>
+                </div>
+                <div class="mt-2" style="white-space: pre-wrap;">@reply.ReplyText</div>
+            </div>
+        }
+
+        <hr />
+
+        <form method="post" asp-page-handler="Reply" asp-route-id="@Model.Report.ReportId">
+            <div class="mb-3">
+                <label class="form-label">Admin Reply</label>
+                <textarea name="ReplyText" class="form-control" rows="3" required></textarea>
+            </div>
+            <button type="submit" class="btn btn-primary">
+                <i class="bi bi-send"></i> Send Reply
+            </button>
+        </form>
+    </div>
+</div>
+
+<div class="card shadow-sm">
+    <div class="card-header bg-white">
+        <h5 class="mb-0"><i class="bi bi-gear"></i> Update Status</h5>
+    </div>
+    <div class="card-body">
+        <form method="post" asp-page-handler="Status"
+              asp-route-id="@Model.Report.ReportId" class="d-flex gap-2">
+            <select name="Status" class="form-select" style="max-width: 250px;">
+                <option value="Pending" selected="@(Model.Status == "Pending" ? "selected" : null)">Pending</option>
+                <option value="In Progress" selected="@(Model.Status == "In Progress" ? "selected" : null)">In Progress</option>
+                <option value="Resolved" selected="@(Model.Status == "Resolved" ? "selected" : null)">Resolved</option>
+                <option value="Closed" selected="@(Model.Status == "Closed" ? "selected" : null)">Closed</option>
+            </select>
+            <button type="submit" class="btn btn-primary">Update</button>
+        </form>
+    </div>
+</div>

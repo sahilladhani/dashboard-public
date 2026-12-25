@@ -30,6 +30,7 @@ public interface IUserService
 
     // Expiring soon (for dashboard)
     Task<List<User>> GetExpiringSoonAsync(int? salespersonId = null, int days = 7);
+    Task<int> GetExpiringSoonCountAsync(int? salespersonId = null, int days = 7);
     Task<bool> UpdateUserAsync(User user);
     Task<bool> UpdateUserStatusAsync(int userId, bool status);
     Task<bool> DeleteUserAsync(int userId);
@@ -1082,6 +1083,40 @@ public class UserService : IUserService
             _logger.LogError(ex, "Error getting expiring-soon users");
         }
         return users;
+    }
+
+    public async Task<int> GetExpiringSoonCountAsync(int? salespersonId = null, int days = 7)
+    {
+        try
+        {
+            using var conn = new SqlConnection(_mainConnectionString);
+            await conn.OpenAsync();
+
+            var scopeClause = salespersonId.HasValue
+                ? " AND u.[salesperson_id_fk] = @SalespersonId"
+                : "";
+
+            var query = $@"
+            SELECT COUNT(*)
+            FROM [um_v2.1].[dbo].[tbl_um_user] u
+            WHERE u.[user_status] = 1
+              AND u.[demo] = 0
+              AND u.[expiry_date] IS NOT NULL
+              AND DATEDIFF(DAY, CAST(GETDATE() AS DATE), CAST(u.[expiry_date] AS DATE)) BETWEEN 0 AND @Days
+              {scopeClause}";
+
+            using var cmd = new SqlCommand(query, conn);
+            cmd.Parameters.AddWithValue("@Days", days);
+            if (salespersonId.HasValue)
+                cmd.Parameters.AddWithValue("@SalespersonId", salespersonId.Value);
+
+            return Convert.ToInt32(await cmd.ExecuteScalarAsync());
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error getting expiring-soon count");
+            return 0;
+        }
     }
 
     // ==================== SALESPERSON ADMIN ====================

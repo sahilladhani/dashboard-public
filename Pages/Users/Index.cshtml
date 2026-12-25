@@ -24,8 +24,17 @@
         <h2>
             <i class="bi bi-people"></i> @title
             <span class="badge @badgeClass">@Model.UserList.TotalCount</span>
+
+            @if (Model.ExpiringSoonCount > 0)
+            {
+                <span class="badge bg-warning text-dark ms-2"
+                      title="Accounts expiring within 7 days">
+                    <i class="bi bi-clock"></i> Expiring soon: @Model.ExpiringSoonCount
+                </span>
+            }
         </h2>
     </div>
+
     <div>
         <a asp-page="/Users/Index" asp-route-mode="Current"
            class="btn btn-sm @(mode == "Current" ? "btn-success" : "btn-outline-success")">Active</a>
@@ -43,12 +52,14 @@
             <div class="col-md-6">
                 <div class="input-group">
                     <span class="input-group-text"><i class="bi bi-search"></i></span>
-                    <input type="text" name="search" value="@Model.UserList.SearchTerm" class="form-control"
+                    <input type="text" name="search" value="@Model.UserList.SearchTerm"
+                           class="form-control"
                            placeholder="Search by name, username, email, company..." />
                     <button type="submit" class="btn btn-primary">Search</button>
                     @if (!string.IsNullOrEmpty(Model.UserList.SearchTerm))
                     {
-                        <a asp-page="/Users/Index" asp-route-mode="@mode" class="btn btn-outline-secondary">Clear</a>
+                        <a asp-page="/Users/Index" asp-route-mode="@mode"
+                           class="btn btn-outline-secondary">Clear</a>
                     }
                 </div>
             </div>
@@ -84,9 +95,12 @@
                         </td>
                     </tr>
                 }
+
                 @foreach (var user in Model.UserList.Users)
                 {
-                    var rowClass = user.Demo ? "table-warning" : user.IsExpiringSoon ? "table-danger" : "";
+                    var rowClass = user.Demo ? "table-warning"
+                    : user.IsExpiringSoon ? "table-danger" : "";
+
                     <tr class="@rowClass">
                         <td>@user.UserId</td>
                         <td>
@@ -105,10 +119,12 @@
                         <td>@user.CompanyName</td>
                         <td>@(user.DataEnteredDate?.ToString("dd MMM yyyy") ?? "-")</td>
                         <td>@(user.ExpiryDate?.ToString("dd MMM yyyy") ?? "-")</td>
+
                         @if (mode == "Expired")
                         {
                             <td>@(user.DisabledDate?.ToString("dd MMM yyyy") ?? "-")</td>
                         }
+
                         <td>@user.FinalAmount.ToString("N0")</td>
                         <td>@user.PaidAmount.ToString("N0")</td>
                         <td class="text-end">
