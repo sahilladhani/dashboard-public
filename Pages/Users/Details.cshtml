@@ -2,6 +2,7 @@
 @model LTGDashboard.Pages.Users.DetailsModel
 @{
     ViewData["Title"] = "User Details";
+    var canEdit = User.IsInRole("Admin");
     var passwordHistory = Model.PasswordHistory;
     var loginHistory = Model.LoginHistory;
     var printLogs = Model.PrintLogs;
@@ -9,90 +10,193 @@
 }
 
 <div class="d-flex justify-content-between align-items-center mb-4">
-    <h2>@Model.User.FirstName</h2>
+    <h2><i class="bi bi-person-badge"></i> @Model.User.FirstName</h2>
     <a asp-page="/Users/Index" class="btn btn-secondary">
         <i class="bi bi-arrow-left"></i> Back to List
     </a>
 </div>
 
-<div class="row g-4">
-    <div class="col-lg-6">
-        <div class="card shadow-sm h-100">
-            <div class="card-header bg-white">
-                <h5 class="mb-0"><i class="bi bi-person"></i> User Information</h5>
+@if (canEdit)
+{
+    <form method="post">
+        <input type="hidden" asp-for="Input.UserId" />
+
+        <div class="row g-4">
+            <div class="col-lg-6">
+                <div class="card shadow-sm h-100">
+                    <div class="card-header bg-white">
+                        <h5 class="mb-0"><i class="bi bi-person"></i> User Information</h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="mb-3">
+                            <label class="form-label">Full Name</label>
+                            <input asp-for="Input.FirstName" class="form-control" />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Username</label>
+                            <input class="form-control" value="@Model.User.UserName" readonly />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Email</label>
+                            <input asp-for="Input.Email" class="form-control" />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Phone</label>
+                            <input asp-for="Input.Phone" class="form-control" />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Company</label>
+                            <input asp-for="Input.CompanyName" class="form-control" />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Salesperson</label>
+                            <select asp-for="Input.SalespersonId" asp-items="Model.Salespersons" class="form-select">
+                                <option value="">Other / Unassigned</option>
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Status</label>
+                            <select asp-for="Input.UserStatus" class="form-select">
+                                <option value="true">Active</option>
+                                <option value="false">Disabled</option>
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Paid Amount</label>
+                            <input asp-for="Input.PaidAmount" class="form-control" type="number" step="0.01" />
+                        </div>
+
+                        <dl class="row mb-0">
+                            <dt class="col-sm-4">Created</dt>
+                            <dd class="col-sm-8">@(Model.User.DataEnteredDate?.ToString("dd MMM yyyy HH:mm") ?? "-")</dd>
+                            <dt class="col-sm-4">Expiry</dt>
+                            <dd class="col-sm-8">@(Model.User.ExpiryDate?.ToString("dd MMM yyyy") ?? "-")</dd>
+                            <dt class="col-sm-4">Disabled On</dt>
+                            <dd class="col-sm-8">@(Model.User.DisabledDate?.ToString("dd MMM yyyy HH:mm") ?? "-")</dd>
+                            <dt class="col-sm-4">Expected Amount</dt>
+                            <dd class="col-sm-8">PKR @Model.User.FinalAmount.ToString("N0")</dd>
+                        </dl>
+                    </div>
+                </div>
             </div>
-            <div class="card-body">
-                <dl class="row mb-0">
-                    <dt class="col-sm-4">ID</dt>
-                    <dd class="col-sm-8">@Model.User.UserId</dd>
-                    <dt class="col-sm-4">Full Name</dt>
-                    <dd class="col-sm-8">@Model.User.FirstName</dd>
-                    <dt class="col-sm-4">Username</dt>
-                    <dd class="col-sm-8">@Model.User.UserName</dd>
-                    <dt class="col-sm-4">Email</dt>
-                    <dd class="col-sm-8">@Model.User.Email</dd>
-                    <dt class="col-sm-4">Phone</dt>
-                    <dd class="col-sm-8">@Model.User.Phone</dd>
-                    <dt class="col-sm-4">Company</dt>
-                    <dd class="col-sm-8">@Model.User.CompanyName</dd>
-                    <dt class="col-sm-4">Salesperson</dt>
-                    <dd class="col-sm-8">@Model.User.SalespersonName</dd>
-                    <dt class="col-sm-4">Status</dt>
-                    <dd class="col-sm-8">
-                        <span class="badge @(Model.User.UserStatus ? "bg-success" : "bg-danger")">
-                            @Model.User.StatusText
-                        </span>
-                        @if (Model.User.Demo)
+
+            <div class="col-lg-6">
+                <div class="card shadow-sm h-100">
+                    <div class="card-header bg-white">
+                        <h5 class="mb-0"><i class="bi bi-list-check"></i> Features / Modules</h5>
+                    </div>
+                    <div class="card-body">
+                        @foreach (var module in modules)
                         {
-                            <span class="badge bg-warning text-dark">Demo</span>
+                            if (string.IsNullOrEmpty(module.PrivilegeColumn)) continue;
+
+                            var isChecked = Model.Features.TryGetValue(module.PrivilegeColumn, out var val) && val;
+
+                            <div class="form-check mb-2">
+                                <input type="checkbox" class="form-check-input"
+                                       name="Features[@module.PrivilegeColumn]" value="true" checked="@isChecked" />
+                                <input type="hidden" name="Features[@module.PrivilegeColumn]" value="false" />
+                                <label class="form-check-label">@module.ModuleName</label>
+                            </div>
                         }
-                    </dd>
-                    <dt class="col-sm-4">Created</dt>
-                    <dd class="col-sm-8">@(Model.User.DataEnteredDate?.ToString("dd MMM yyyy HH:mm") ?? "-")</dd>
-                    <dt class="col-sm-4">Expiry</dt>
-                    <dd class="col-sm-8">@(Model.User.ExpiryDate?.ToString("dd MMM yyyy") ?? "-")</dd>
-                    <dt class="col-sm-4">Disabled On</dt>
-                    <dd class="col-sm-8">@(Model.User.DisabledDate?.ToString("dd MMM yyyy HH:mm") ?? "-")</dd>
-                    <dt class="col-sm-4">Expected Amount</dt>
-                    <dd class="col-sm-8">PKR @Model.User.FinalAmount.ToString("N0")</dd>
-                    <dt class="col-sm-4">Paid Amount</dt>
-                    <dd class="col-sm-8">PKR @Model.User.PaidAmount.ToString("N0")</dd>
-                </dl>
+                    </div>
+                </div>
             </div>
         </div>
-    </div>
 
-    <div class="col-lg-6">
-        <div class="card shadow-sm h-100">
-            <div class="card-header bg-white">
-                <h5 class="mb-0"><i class="bi bi-list-check"></i> Features / Modules</h5>
+        <div class="mt-3">
+            <button type="submit" class="btn btn-primary">
+                <i class="bi bi-save"></i> Save Changes
+            </button>
+            <a asp-page="/Users/Index" class="btn btn-secondary">
+                <i class="bi bi-x-circle"></i> Cancel
+            </a>
+        </div>
+    </form>
+}
+else
+{
+    <div class="row g-4">
+        <div class="col-lg-6">
+            <div class="card shadow-sm h-100">
+                <div class="card-header bg-white">
+                    <h5 class="mb-0"><i class="bi bi-person"></i> User Information</h5>
+                </div>
+                <div class="card-body">
+                    <dl class="row mb-0">
+                        <dt class="col-sm-4">ID</dt>
+                        <dd class="col-sm-8">@Model.User.UserId</dd>
+                        <dt class="col-sm-4">Full Name</dt>
+                        <dd class="col-sm-8">@Model.User.FirstName</dd>
+                        <dt class="col-sm-4">Username</dt>
+                        <dd class="col-sm-8">@Model.User.UserName</dd>
+                        <dt class="col-sm-4">Email</dt>
+                        <dd class="col-sm-8">@Model.User.Email</dd>
+                        <dt class="col-sm-4">Phone</dt>
+                        <dd class="col-sm-8">@Model.User.Phone</dd>
+                        <dt class="col-sm-4">Company</dt>
+                        <dd class="col-sm-8">@Model.User.CompanyName</dd>
+                        <dt class="col-sm-4">Salesperson</dt>
+                        <dd class="col-sm-8">@Model.User.SalespersonName</dd>
+                        <dt class="col-sm-4">Status</dt>
+                        <dd class="col-sm-8">
+                            <span class="badge @(Model.User.UserStatus ? "bg-success" : "bg-danger")">
+                                @Model.User.StatusText
+                            </span>
+                            @if (Model.User.Demo)
+                            {
+                                <span class="badge bg-warning text-dark">Demo</span>
+                            }
+                        </dd>
+                        <dt class="col-sm-4">Created</dt>
+                        <dd class="col-sm-8">@(Model.User.DataEnteredDate?.ToString("dd MMM yyyy HH:mm") ?? "-")</dd>
+                        <dt class="col-sm-4">Expiry</dt>
+                        <dd class="col-sm-8">@(Model.User.ExpiryDate?.ToString("dd MMM yyyy") ?? "-")</dd>
+                        <dt class="col-sm-4">Disabled On</dt>
+                        <dd class="col-sm-8">@(Model.User.DisabledDate?.ToString("dd MMM yyyy HH:mm") ?? "-")</dd>
+                        <dt class="col-sm-4">Expected Amount</dt>
+                        <dd class="col-sm-8">PKR @Model.User.FinalAmount.ToString("N0")</dd>
+                        <dt class="col-sm-4">Paid Amount</dt>
+                        <dd class="col-sm-8">PKR @Model.User.PaidAmount.ToString("N0")</dd>
+                    </dl>
+                </div>
             </div>
-            <div class="card-body">
-                <div class="d-flex flex-wrap gap-2">
-                    @foreach (var module in modules)
-                    {
-                        var isActive = module.PrivilegeColumn switch
+        </div>
+
+        <div class="col-lg-6">
+            <div class="card shadow-sm h-100">
+                <div class="card-header bg-white">
+                    <h5 class="mb-0"><i class="bi bi-list-check"></i> Features / Modules</h5>
+                </div>
+                <div class="card-body">
+                    <div class="d-flex flex-wrap gap-2">
+                        @foreach (var module in modules)
                         {
-                            "read_incometax" => Model.User.ReadIncomeTax,
-                            "read_wht" => Model.User.ReadWht,
-                            "read_stax" => Model.User.ReadStax,
-                            "read_sst" => Model.User.ReadSst,
-                            "read_fed" => Model.User.ReadFed,
-                            "read_customs" => Model.User.ReadCustoms,
-                            "read_company" => Model.User.ReadCompany,
-                            "read_intellectual" => Model.User.ReadIntellectual,
-                            "read_itr" => Model.User.ReadItr,
-                            _ => false
-                        };
-                        <span class="badge @(isActive ? "bg-success" : "bg-secondary") fs-6">
-                            <i class="bi @(isActive ? "bi-check-circle" : "bi-x-circle")"></i> @module.ModuleName
-                        </span>
-                    }
+                            var isActive = module.PrivilegeColumn switch
+                            {
+                                "read_incometax" => Model.User.ReadIncomeTax,
+                                "read_wht" => Model.User.ReadWht,
+                                "read_stax" => Model.User.ReadStax,
+                                "read_sst" => Model.User.ReadSst,
+                                "read_fed" => Model.User.ReadFed,
+                                "read_customs" => Model.User.ReadCustoms,
+                                "read_company" => Model.User.ReadCompany,
+                                "read_intellectual" => Model.User.ReadIntellectual,
+                                "read_itr" => Model.User.ReadItr,
+                                _ => false
+                            };
+                            <span class="badge @(isActive ? "bg-success" : "bg-secondary") fs-6">
+                                <i class="bi @(isActive ? "bi-check-circle" : "bi-x-circle")"></i> @module.ModuleName
+                            </span>
+                        }
+                    </div>
                 </div>
             </div>
         </div>
     </div>
+}
 
+<div class="row g-4 mt-3">
     <div class="col-12">
         <div class="card shadow-sm">
             <div class="card-header bg-white">
