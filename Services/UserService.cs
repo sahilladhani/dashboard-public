@@ -14,6 +14,7 @@ public interface IUserService
 
     // Admin: all salespersons (including inactive)
     Task<List<Salesperson>> GetAllSalespersonsAsync();
+    Task<bool> CreateSalespersonAsync(string name, string username, string password);
 
     // Admin: change a salesperson password
     Task<bool> UpdateSalespersonPasswordAsync(int salespersonId, string newPassword);
@@ -1119,6 +1120,35 @@ public class UserService : IUserService
             _logger.LogError(ex, "Error getting all salespersons");
         }
         return list;
+    }
+
+    public async Task<bool> CreateSalespersonAsync(string name, string username, string password)
+    {
+        try
+        {
+            var hash = BCrypt.Net.BCrypt.HashPassword(password);
+
+            using var conn = new SqlConnection(_mainConnectionString);
+            await conn.OpenAsync();
+
+            const string query = @"
+            INSERT INTO [um_v2.1].[dbo].[tbl_um_salesperson]
+                (salesperson_name, login_username, password_hash, role, is_active)
+            VALUES
+                (@Name, @Username, @Hash, 'Salesperson', 1)";
+
+            using var cmd = new SqlCommand(query, conn);
+            cmd.Parameters.AddWithValue("@Name", name);
+            cmd.Parameters.AddWithValue("@Username", username);
+            cmd.Parameters.AddWithValue("@Hash", hash);
+
+            return await cmd.ExecuteNonQueryAsync() > 0;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error creating salesperson: {Username}", username);
+            return false;
+        }
     }
 
     public async Task<bool> UpdateSalespersonPasswordAsync(int salespersonId, string newPassword)

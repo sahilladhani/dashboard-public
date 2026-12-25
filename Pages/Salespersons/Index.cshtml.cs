@@ -17,7 +17,24 @@ public class IndexModel : PageModel
         _userService = userService;
         _logger = logger;
     }
+    public async Task<IActionResult> OnPostCreateAsync(string name, string username, string password)
+    {
+        if (string.IsNullOrWhiteSpace(name) ||
+            string.IsNullOrWhiteSpace(username) ||
+            string.IsNullOrWhiteSpace(password) ||
+            password.Length < 6)
+        {
+            TempData["Error"] = "Name, username, and a password of at least 6 characters are required.";
+            return RedirectToPage();
+        }
 
+        var ok = await _userService.CreateSalespersonAsync(name, username, password);
+        TempData[ok ? "Success" : "Error"] = ok
+            ? $"Salesperson '{name}' created."
+            : "Failed to create salesperson. The username may already exist.";
+
+        return RedirectToPage();
+    }
     public List<Salesperson> Salespersons { get; private set; } = new();
 
     public async Task OnGetAsync()
