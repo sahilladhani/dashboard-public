@@ -106,7 +106,39 @@ public class DetailsModel : PageModel
         TempData["Success"] = "User information updated successfully.";
         return RedirectToPage(new { id = userId });
     }
+    public async Task<IActionResult> OnPostRenewAsync(
+    int id, int durationMonths, string baseDateOption,
+    decimal finalAmount, decimal paidAmount)
+    {
+        if (!base.User.IsInRole("Admin"))
+            return Forbid();
 
+        var existing = await _userService.GetUserByIdAsync(id, null);
+        if (existing == null)
+            return NotFound();
+
+        var isDemo = durationMonths == 0;
+
+        DateTime baseDate;
+        if (string.Equals(baseDateOption, "expiry", StringComparison.OrdinalIgnoreCase)
+            && existing.ExpiryDate.HasValue)
+        {
+            baseDate = existing.ExpiryDate.Value.Date;
+        }
+        else
+        {
+            baseDate = DateTime.Today;
+        }
+
+        var ok = await _userService.RenewUserAsync(
+            id, durationMonths, isDemo, baseDate, finalAmount, paidAmount);
+
+        TempData[ok ? "Success" : "Error"] = ok
+            ? "Account renewed successfully."
+            : "Failed to renew account.";
+
+        return RedirectToPage(new { id });
+    }
     public async Task<IActionResult> OnPostSaveFeaturesAsync(int id)
     {
         if (!base.User.IsInRole("Admin")) return Forbid();

@@ -19,14 +19,30 @@
 
     @if (canEdit)
     {
-        <form method="post" asp-page-handler="ToggleStatus"
-              asp-route-id="@Model.User.UserId" class="m-0"
-              onsubmit="return confirm('@(Model.User.UserStatus ? "Disable this account?" : "Enable this account?")');">
-            <button type="submit"
-                    class="btn btn-sm @(Model.User.UserStatus ? "btn-outline-danger" : "btn-outline-success")">
-                @(Model.User.UserStatus ? "Disable Account" : "Enable Account")
-            </button>
-        </form>
+        <div class="d-flex gap-2">
+            @if (Model.User.UserStatus)
+            {
+                <form method="post" asp-page-handler="ToggleStatus"
+                      asp-route-id="@Model.User.UserId" class="m-0"
+                      onsubmit="return confirm('Disable this account?');">
+                    <button type="submit" class="btn btn-sm btn-outline-danger">
+                        <i class="bi bi-slash-circle"></i> Disable Account
+                    </button>
+                </form>
+
+                <button type="button" class="btn btn-sm btn-outline-primary"
+                        data-bs-toggle="modal" data-bs-target="#renewModal">
+                    <i class="bi bi-arrow-repeat"></i> Renew / Extend
+                </button>
+            }
+            else
+            {
+                <button type="button" class="btn btn-sm btn-success"
+                        data-bs-toggle="modal" data-bs-target="#renewModal">
+                    <i class="bi bi-arrow-repeat"></i> Renew &amp; Enable
+                </button>
+            }
+        </div>
     }
 </div>
 
@@ -462,7 +478,155 @@
             </div>
         </div>
     </div>
+    @if (canEdit)
+    {
+        <div class="modal fade" id="renewModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <form method="post" asp-page-handler="Renew" asp-route-id="@Model.User.UserId">
+                        <div class="modal-header">
+                            <h5 class="modal-title">
+                                <i class="bi bi-arrow-repeat"></i> Renew Account — @Model.User.FirstName
+                            </h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                        </div>
 
+                        <div class="modal-body">
+                            <div class="mb-3">
+                                <label class="form-label fw-bold">Plan</label>
+
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio"
+                                           name="durationMonths" value="0" id="planDemo" checked>
+                                    <label class="form-check-label" for="planDemo">
+                                        1 Week Trial
+                                        <span class="badge bg-warning text-dark">Demo</span>
+                                    </label>
+                                </div>
+
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio"
+                                           name="durationMonths" value="6" id="plan6m">
+                                    <label class="form-check-label" for="plan6m">
+                                        6 Months Access
+                                    </label>
+                                </div>
+
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio"
+                                           name="durationMonths" value="12" id="plan12m">
+                                    <label class="form-check-label" for="plan12m">
+                                        1 Year Access
+                                    </label>
+                                </div>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label fw-bold">Renew From</label>
+
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio"
+                                           name="baseDateOption" value="expiry" id="baseExpiry"
+                                           @(Model.User.ExpiryDate.HasValue ? "" : "disabled")>
+                                    <label class="form-check-label" for="baseExpiry">
+                                        From last expiry
+                                        <small class="text-muted">
+                                            (@(Model.User.ExpiryDate?.ToString("dd MMM yyyy") ?? "no expiry date"))
+                                        </small>
+                                    </label>
+                                </div>
+
+                                <div class="form-check">
+                                    <input class="form-check-input" type="radio"
+                                           name="baseDateOption" value="today" id="baseToday" checked>
+                                    <label class="form-check-label" for="baseToday">
+                                        From today
+                                        <small class="text-muted">(@DateTime.Today.ToString("dd MMM yyyy"))</small>
+                                    </label>
+                                </div>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label fw-bold">Expected Amount (PKR)</label>
+                                <input type="number" name="finalAmount" id="finalAmount"
+                                       class="form-control" step="0.01" min="0"
+                                       value="@Model.User.FinalAmount.ToString("0.##")" required>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label fw-bold">Paid Amount (PKR)</label>
+                                <input type="number" name="paidAmount" id="paidAmount"
+                                       class="form-control" step="0.01" min="0"
+                                       value="@Model.User.PaidAmount.ToString("0.##")" required>
+                            </div>
+
+                            <div class="alert alert-info mb-0" id="renewPreview">
+                                New expiry: <strong id="previewExpiry">-</strong>
+                            </div>
+                        </div>
+
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                                Cancel
+                            </button>
+                            <button type="submit" class="btn btn-primary">
+                                <i class="bi bi-check-circle"></i> Confirm Renewal
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <script>
+            (function () {
+                const existingExpiry = '@(Model.User.ExpiryDate?.ToString("yyyy-MM-dd") ?? "")';
+                const today = '@DateTime.Today.ToString("yyyy-MM-dd")';
+
+                function formatDate(d) {
+                    return d.toLocaleDateString('en-GB', {
+                        day: '2-digit', month: 'short', year: 'numeric'
+                    });
+                }
+
+                function addDays(date, days) {
+                    const d = new Date(date);
+                    d.setDate(d.getDate() + days);
+                    return d;
+                }
+
+                function addMonths(date, months) {
+                    const d = new Date(date);
+                    d.setMonth(d.getMonth() + months);
+                    return d;
+                }
+
+                function updatePreview() {
+                    const plan = document.querySelector('input[name="durationMonths"]:checked')?.value ?? '0';
+                    const baseOption = document.querySelector('input[name="baseDateOption"]:checked')?.value ?? 'today';
+
+                    let base = new Date(today);
+                    if (baseOption === 'expiry' && existingExpiry) {
+                        base = new Date(existingExpiry);
+                    }
+
+                    let newExpiry;
+                    if (plan === '0') {
+                        newExpiry = addDays(base, 7);
+                    } else {
+                        newExpiry = addMonths(base, parseInt(plan, 10));
+                    }
+
+                    document.getElementById('previewExpiry').textContent = formatDate(newExpiry);
+                }
+
+                document.querySelectorAll('input[name="durationMonths"], input[name="baseDateOption"]')
+                    .forEach(el => el.addEventListener('change', updatePreview));
+
+                updatePreview();
+            })();
+        </script>
+    }
     @* PASSWORD RESET HISTORY *@
     <div class="col-12">
         <div class="card shadow-sm">

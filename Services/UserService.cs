@@ -38,7 +38,8 @@ public interface IUserService
     Task<bool> UpdateUserFinancialsAsync(int userId, decimal finalAmount, decimal paidAmount);
     Task<bool> ActivateUserAsync(int userId, int durationMonths, bool isDemo,
         Dictionary<string, bool> features, decimal finalAmount, decimal paidAmount);
-
+    Task<bool> RenewUserAsync(int userId, int durationMonths, bool isDemo,
+    DateTime baseDate, decimal finalAmount, decimal paidAmount);
     // Pending users
     Task<(List<PendingUser> Users, int TotalCount)> GetPendingUsersAsync(
         string? search, int page, int pageSize);
@@ -593,7 +594,44 @@ public class UserService : IUserService
             return false;
         }
     }
+    public async Task<bool> RenewUserAsync(int userId, int durationMonths, bool isDemo,
+    DateTime baseDate, decimal finalAmount, decimal paidAmount)
+    {
+        try
+        {
+            using var conn = new SqlConnection(_mainConnectionString);
+            await conn.OpenAsync();
 
+            var expiryDate = isDemo
+                ? baseDate.AddDays(7)
+                : baseDate.AddMonths(durationMonths);
+
+            const string query = @"
+            UPDATE [um_v2.1].[dbo].[tbl_um_user] SET
+                user_status = 1,
+                expiry_date = @ExpiryDate,
+                demo = @IsDemo,
+                disabled_date = NULL,
+                finalAmount = @Final,
+                paid_amount = @Paid,
+                data_modified_date = GETDATE()
+            WHERE user_id_pk = @UserId";
+
+            using var cmd = new SqlCommand(query, conn);
+            cmd.Parameters.AddWithValue("@UserId", userId);
+            cmd.Parameters.AddWithValue("@ExpiryDate", expiryDate);
+            cmd.Parameters.AddWithValue("@IsDemo", isDemo);
+            cmd.Parameters.AddWithValue("@Final", finalAmount);
+            cmd.Parameters.AddWithValue("@Paid", paidAmount);
+
+            return await cmd.ExecuteNonQueryAsync() > 0;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error renewing user: {UserId}", userId);
+            return false;
+        }
+    }
     // ==================== PENDING USERS ====================
     public async Task<(List<PendingUser> Users, int TotalCount)> GetPendingUsersAsync(
         string? search, int page, int pageSize)
