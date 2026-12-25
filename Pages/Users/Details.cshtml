@@ -4,6 +4,7 @@
     ViewData["Title"] = "User Details";
     var passwordHistory = Model.PasswordHistory;
     var loginHistory = Model.LoginHistory;
+    var printLogs = Model.PrintLogs;
     var modules = Model.Modules;
 }
 
@@ -50,6 +51,8 @@
                     <dd class="col-sm-8">@(Model.User.DataEnteredDate?.ToString("dd MMM yyyy HH:mm") ?? "-")</dd>
                     <dt class="col-sm-4">Expiry</dt>
                     <dd class="col-sm-8">@(Model.User.ExpiryDate?.ToString("dd MMM yyyy") ?? "-")</dd>
+                    <dt class="col-sm-4">Disabled On</dt>
+                    <dd class="col-sm-8">@(Model.User.DisabledDate?.ToString("dd MMM yyyy HH:mm") ?? "-")</dd>
                     <dt class="col-sm-4">Expected Amount</dt>
                     <dd class="col-sm-8">PKR @Model.User.FinalAmount.ToString("N0")</dd>
                     <dt class="col-sm-4">Paid Amount</dt>
@@ -93,31 +96,41 @@
     <div class="col-12">
         <div class="card shadow-sm">
             <div class="card-header bg-white">
-                <h5 class="mb-0"><i class="bi bi-clock-history"></i> Login History</h5>
+                <a class="text-decoration-none text-dark d-flex justify-content-between align-items-center"
+                   data-bs-toggle="collapse" href="#loginHistoryCollapse" role="button"
+                   aria-expanded="false" aria-controls="loginHistoryCollapse">
+                    <h5 class="mb-0">
+                        <i class="bi bi-clock-history"></i> Login History
+                        <span class="badge bg-secondary ms-1">@loginHistory.Count</span>
+                    </h5>
+                    <i class="bi bi-chevron-down"></i>
+                </a>
             </div>
-            <div class="table-responsive">
-                <table class="table table-sm table-hover mb-0">
-                    <thead class="table-light">
-                        <tr><th>Session ID</th><th>Login Time</th><th>Logout Time</th><th>Active</th><th>IP Address</th><th>User Agent</th></tr>
-                    </thead>
-                    <tbody>
-                        @if (!loginHistory.Any())
-                        {
-                            <tr><td colspan="6" class="text-center text-muted py-3">No login history.</td></tr>
-                        }
-                        @foreach (var log in loginHistory)
-                        {
-                            <tr>
-                                <td><code>@log.SessionId</code></td>
-                                <td>@(log.LoginTime?.ToString("dd MMM yyyy HH:mm") ?? "-")</td>
-                                <td>@(log.LogoutTime?.ToString("dd MMM yyyy HH:mm") ?? "-")</td>
-                                <td><span class="badge @(log.IsActive ? "bg-success" : "bg-secondary")">@(log.IsActive ? "Yes" : "No")</span></td>
-                                <td>@log.IpAddress</td>
-                                <td class="text-truncate" style="max-width: 300px;">@log.UserAgent</td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
+            <div id="loginHistoryCollapse" class="collapse">
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover mb-0">
+                        <thead class="table-light">
+                            <tr><th>Session ID</th><th>Login Time</th><th>Logout Time</th><th>Active</th><th>IP Address</th><th>User Agent</th></tr>
+                        </thead>
+                        <tbody>
+                            @if (!loginHistory.Any())
+                            {
+                                <tr><td colspan="6" class="text-center text-muted py-3">No login history.</td></tr>
+                            }
+                            @foreach (var log in loginHistory)
+                            {
+                                <tr>
+                                    <td><code>@log.SessionId</code></td>
+                                    <td>@(log.LoginTime?.ToString("dd MMM yyyy HH:mm") ?? "-")</td>
+                                    <td>@(log.LogoutTime?.ToString("dd MMM yyyy HH:mm") ?? "-")</td>
+                                    <td><span class="badge @(log.IsActive ? "bg-success" : "bg-secondary")">@(log.IsActive ? "Yes" : "No")</span></td>
+                                    <td>@log.IpAddress</td>
+                                    <td class="text-truncate" style="max-width: 300px;">@log.UserAgent</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
             </div>
         </div>
     </div>
@@ -125,32 +138,82 @@
     <div class="col-12">
         <div class="card shadow-sm">
             <div class="card-header bg-white">
-                <h5 class="mb-0"><i class="bi bi-key"></i> Password Reset History</h5>
+                <a class="text-decoration-none text-dark d-flex justify-content-between align-items-center"
+                   data-bs-toggle="collapse" href="#passwordResetCollapse" role="button"
+                   aria-expanded="false" aria-controls="passwordResetCollapse">
+                    <h5 class="mb-0">
+                        <i class="bi bi-key"></i> Password Reset History
+                        <span class="badge bg-secondary ms-1">@passwordHistory.Count</span>
+                    </h5>
+                    <i class="bi bi-chevron-down"></i>
+                </a>
             </div>
-            <div class="table-responsive">
-                <table class="table table-sm table-hover mb-0">
-                    <thead class="table-light">
-                        <tr><th>ID</th><th>Email</th><th>Created</th><th>Verified</th><th>Failed Attempts</th><th>IP Address</th><th>Status</th></tr>
-                    </thead>
-                    <tbody>
-                        @if (!passwordHistory.Any())
-                        {
-                            <tr><td colspan="7" class="text-center text-muted py-3">No password reset history.</td></tr>
-                        }
-                        @foreach (var log in passwordHistory)
-                        {
-                            <tr>
-                                <td>@log.Id</td>
-                                <td>@log.Email</td>
-                                <td>@(log.CreatedAt?.ToString("dd MMM yyyy HH:mm") ?? "-")</td>
-                                <td>@(log.VerifiedAt?.ToString("dd MMM yyyy HH:mm") ?? "-")</td>
-                                <td>@log.FailedAttempts</td>
-                                <td>@log.IpAddress</td>
-                                <td>@log.Status</td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
+            <div id="passwordResetCollapse" class="collapse">
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover mb-0">
+                        <thead class="table-light">
+                            <tr><th>ID</th><th>Email</th><th>Created</th><th>Verified</th><th>Failed Attempts</th><th>IP Address</th><th>Status</th></tr>
+                        </thead>
+                        <tbody>
+                            @if (!passwordHistory.Any())
+                            {
+                                <tr><td colspan="7" class="text-center text-muted py-3">No password reset history.</td></tr>
+                            }
+                            @foreach (var log in passwordHistory)
+                            {
+                                <tr>
+                                    <td>@log.Id</td>
+                                    <td>@log.Email</td>
+                                    <td>@(log.CreatedAt?.ToString("dd MMM yyyy HH:mm") ?? "-")</td>
+                                    <td>@(log.VerifiedAt?.ToString("dd MMM yyyy HH:mm") ?? "-")</td>
+                                    <td>@log.FailedAttempts</td>
+                                    <td>@log.IpAddress</td>
+                                    <td>@log.Status</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12">
+        <div class="card shadow-sm">
+            <div class="card-header bg-white">
+                <a class="text-decoration-none text-dark d-flex justify-content-between align-items-center"
+                   data-bs-toggle="collapse" href="#printLogCollapse" role="button"
+                   aria-expanded="false" aria-controls="printLogCollapse">
+                    <h5 class="mb-0">
+                        <i class="bi bi-printer"></i> Print Log
+                        <span class="badge bg-secondary ms-1">@printLogs.Count</span>
+                    </h5>
+                    <i class="bi bi-chevron-down"></i>
+                </a>
+            </div>
+            <div id="printLogCollapse" class="collapse">
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover mb-0">
+                        <thead class="table-light">
+                            <tr><th>Log ID</th><th>User Name</th><th>Print Date</th><th>S.No</th></tr>
+                        </thead>
+                        <tbody>
+                            @if (!printLogs.Any())
+                            {
+                                <tr><td colspan="4" class="text-center text-muted py-3">No print log entries.</td></tr>
+                            }
+                            @foreach (var log in printLogs)
+                            {
+                                <tr>
+                                    <td>@log.LogId</td>
+                                    <td>@log.UserName</td>
+                                    <td>@(log.PrintDate?.ToString("dd MMM yyyy HH:mm") ?? "-")</td>
+                                    <td>@log.SNo</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
             </div>
         </div>
     </div>

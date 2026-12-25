@@ -11,7 +11,11 @@ public interface IUserService
     Task<User?> GetUserByIdAsync(int userId, int? salespersonId = null);
     Task<List<ModuleInfo>> GetModulesAsync();
     Task<List<Salesperson>> GetSalespersonsAsync();
+    // Print log
+    Task<List<PrintLog>> GetPrintLogAsync(int userId);
 
+    // Expiring soon (for dashboard)
+    Task<List<User>> GetExpiringSoonAsync(int? salespersonId = null, int days = 7);
     Task<bool> UpdateUserAsync(User user);
     Task<bool> UpdateUserStatusAsync(int userId, bool status);
     Task<bool> DeleteUserAsync(int userId);
@@ -969,6 +973,101 @@ public class UserService : IUserService
             _logger.LogError(ex, "Error getting login history: {UserId}", userId);
         }
         return logs;
+    }
+
+    public async Task<List<PrintLog>> GetPrintLogAsync(int userId)
+    {
+        var logs = new List<PrintLog>();
+        try
+        {
+            using var conn = new SqlConnection(_mainConnectionString);
+            await conn.OpenAsync();
+
+            const string query = @"
+                SELECT TOP 1000 log_id, user_id, user_name, print_date, s_no
+                FROM [um_v2.1].[dbo].[printlog]
+                WHERE user_id = @UserId
+                ORDER BY print_date DESC";
+
+            using var cmd = new SqlCommand(query, conn);
+            cmd.Parameters.AddWithValue("@UserId", userId);
+
+            using var reader = await cmd.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                logs.Add(new PrintLog
+                {
+                    LogId = Convert.ToInt32(reader["log_id"]),
+                    UserId = reader["user_id"] != DBNull.Value
+                        ? Convert.ToInt32(reader["user_id"]) : null,
+                    UserName = reader["user_name"]?.ToString(),
+                    PrintDate = reader["print_date"] as DateTime?,
+                    SNo = reader["s_no"] != DBNull.Value
+                        ? Convert.ToInt32(reader["s_no"]) : null
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error getting print log: {UserId}", userId);
+        }
+        return logs;
+    }
+
+    public async Task<List<User>> GetExpiringSoonAsync(int? salespersonId = null, int days = 7)
+    {
+        var users = new List<User>();
+        try
+        {
+            using var conn = new SqlConnection(_mainConnectionString);
+            await conn.OpenAsync();
+
+            var scopeClause = salespersonId.HasValue
+                ? " AND u.[salesperson_id_fk] = @SalespersonId"
+                : "";
+
+            var query = $@"
+                SELECT
+                    u.[user_id_pk], u.[first_name], u.[user_name], u.[email], u.[phone],
+                    u.[CompanyName], u.[SalespersonName], u.[salesperson_id_fk],
+                    u.[data_entered_date], u.[expiry_date], u.[disabled_date],
+                    u.[user_status], u.[demo], u.[finalAmount], u.[paid_amount],
+                    ISNULL(p.[read_incometax], 0) AS read_incometax,
+                    ISNULL(p.[read_wht], 0) AS read_wht,
+                    ISNULL(p.[read_stax], 0) AS read_stax,
+                    ISNULL(p.[read_sst], 0) AS read_sst,
+                    ISNULL(p.[read_fed], 0) AS read_fed,
+                    ISNULL(p.[read_customs], 0) AS read_customs,
+                    ISNULL(p.[read_company], 0) AS read_company,
+                    ISNULL(p.[read_intellectual], 0) AS read_intellectual,
+                    ISNULL(p.[read_itr], 0) AS read_itr
+                FROM [um_v2.1].[dbo].[tbl_um_user] u
+                LEFT JOIN [um_v2.1].[dbo].[tbl_um_privilege] p
+                    ON u.[user_id_pk] = p.[user_id_fk]
+                WHERE u.[user_status] = 1
+                  AND u.[demo] = 0
+                  AND u.[expiry_date] IS NOT NULL
+                  AND DATEDIFF(DAY, CAST(GETDATE() AS DATE), CAST(u.[expiry_date] AS DATE))
+                        BETWEEN 0 AND @Days
+                  {scopeClause}
+                ORDER BY u.[expiry_date] ASC";
+
+            using var cmd = new SqlCommand(query, conn);
+            cmd.Parameters.AddWithValue("@Days", days);
+            if (salespersonId.HasValue)
+                cmd.Parameters.AddWithValue("@SalespersonId", salespersonId.Value);
+
+            using var reader = await cmd.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                users.Add(MapUser(reader));
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error getting expiring-soon users");
+        }
+        return users;
     }
 
     public async Task ExpireOverdueAccountsAsync()

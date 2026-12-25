@@ -21,6 +21,7 @@ public class DetailsModel : PageModel
     public User User { get; private set; } = new();
     public List<PasswordResetLog> PasswordHistory { get; private set; } = new();
     public List<LoginHistory> LoginHistory { get; private set; } = new();
+    public List<PrintLog> PrintLogs { get; private set; } = new();
     public List<ModuleInfo> Modules { get; private set; } = new();
 
     public async Task<IActionResult> OnGetAsync(int id)
@@ -32,6 +33,7 @@ public class DetailsModel : PageModel
         User = user;
         PasswordHistory = await _userService.GetPasswordResetHistoryAsync(id);
         LoginHistory = await _userService.GetLoginHistoryAsync(id);
+        PrintLogs = await _userService.GetPrintLogAsync(id);
         Modules = await _userService.GetModulesAsync();
         return Page();
     }

@@ -18,11 +18,13 @@ public class IndexModel : PageModel
     }
 
     public DashboardViewModel Dashboard { get; private set; } = new();
+    public List<User> ExpiringSoon { get; private set; } = new();
 
     public async Task OnGetAsync()
     {
         await _userService.ExpireOverdueAccountsAsync();
         var salespersonId = _authService.GetCurrentSalespersonId();
         Dashboard = await _userService.GetDashboardCountsAsync(salespersonId);
+        ExpiringSoon = await _userService.GetExpiringSoonAsync(salespersonId, 7);
     }
 }
