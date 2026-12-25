@@ -7,7 +7,7 @@ using LTGDashboard.Services;
 
 namespace LTGDashboard.Pages.PendingUsers;
 
-[Authorize]
+[Authorize(Roles = "Admin")]
 public class TransferModel : PageModel
 {
     private readonly IUserService _userService;

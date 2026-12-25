@@ -102,35 +102,40 @@
                         }
                         <td>@user.FinalAmount.ToString("N0")</td>
                         <td>@user.PaidAmount.ToString("N0")</td>
+
                         <td class="text-end">
                             <div class="btn-group btn-group-sm">
                                 <a asp-page="/Users/Details" asp-route-id="@user.UserId" class="btn btn-outline-info">
                                     <i class="bi bi-eye"></i>
                                 </a>
-                                <a asp-page="/Users/Edit" asp-route-id="@user.UserId" class="btn btn-outline-primary">
-                                    <i class="bi bi-pencil"></i>
-                                </a>
-                                @if (mode == "Current" || mode == "UnusedDemos")
+                                @if (User.IsInRole("Admin"))
                                 {
-                                    <form method="post" asp-page-handler="ToggleStatus" asp-route-id="@user.UserId" class="d-inline">
-                                        <input type="hidden" name="mode" value="@mode" />
-                                        <button type="submit" class="btn btn-outline-warning"
-                                                onclick="return confirm('@(user.UserStatus ? "Disable" : "Enable") this user?');">
-                                            <i class="bi @(user.UserStatus ? "bi-pause-circle" : "bi-play-circle")"></i>
-                                        </button>
-                                    </form>
-                                }
-                                @if (mode == "Expired")
-                                {
-                                    <form method="post" asp-page-handler="Delete" asp-route-id="@user.UserId" class="d-inline">
-                                        <button type="submit" class="btn btn-outline-danger"
-                                                onclick="return confirm('Permanently delete this user? This cannot be undone.');">
-                                            <i class="bi bi-trash"></i>
-                                        </button>
-                                    </form>
+                                    <a asp-page="/Users/Edit" asp-route-id="@user.UserId" class="btn btn-outline-primary">
+                                        <i class="bi bi-pencil"></i>
+                                    </a>
+                                    @if (mode == "Current" || mode == "UnusedDemos")
+                                    {
+                                        <form method="post" asp-page-handler="ToggleStatus" asp-route-id="@user.UserId" class="d-inline">
+                                            <input type="hidden" name="mode" value="@mode" />
+                                            <button type="submit" class="btn btn-outline-warning"
+                                                    onclick="return confirm('@(user.UserStatus ? "Disable" : "Enable") this user?');">
+                                                <i class="bi @(user.UserStatus ? "bi-pause-circle" : "bi-play-circle")"></i>
+                                            </button>
+                                        </form>
+                                    }
+                                    @if (mode == "Expired")
+                                    {
+                                        <form method="post" asp-page-handler="Delete" asp-route-id="@user.UserId" class="d-inline">
+                                            <button type="submit" class="btn btn-outline-danger"
+                                                    onclick="return confirm('Permanently delete this user? This cannot be undone.');">
+                                                <i class="bi bi-trash"></i>
+                                            </button>
+                                        </form>
+                                    }
                                 }
                             </div>
                         </td>
+
                     </tr>
                 }
             </tbody>

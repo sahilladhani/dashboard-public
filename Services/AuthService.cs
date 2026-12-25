@@ -20,7 +20,6 @@ public interface IAuthService
 
 public class AuthService : IAuthService
 {
-    private readonly IConfiguration _configuration;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly ILogger<AuthService> _logger;
     private readonly string _mainConnectionString;
@@ -30,7 +29,6 @@ public class AuthService : IAuthService
         IHttpContextAccessor httpContextAccessor,
         ILogger<AuthService> logger)
     {
-        _configuration = configuration;
         _httpContextAccessor = httpContextAccessor;
         _logger = logger;
         _mainConnectionString = configuration.GetConnectionString("MainDb")
@@ -39,19 +37,8 @@ public class AuthService : IAuthService
 
     public async Task<LoginResult> ValidateCredentialsAsync(string username, string password)
     {
-        // 1) Config-based admin (backward compatible)
-        var adminUsername = _configuration["AdminCredentials:Username"];
-        var adminPassword = _configuration["AdminCredentials:Password"];
-
-        if (!string.IsNullOrEmpty(adminUsername) &&
-            string.Equals(username, adminUsername, StringComparison.OrdinalIgnoreCase) &&
-            password == adminPassword)
-        {
-            _logger.LogInformation("Admin login successful: {Username}", username);
-            return new LoginResult(true, "Admin", null, "Administrator");
-        }
-
-        // 2) Staff table (salespersons + any additional admins)
+        // Login is DB-only now. The old AdminCredentials config fallback is gone,
+        // so "admin / admin123" from user-secrets no longer works.
         try
         {
             using var conn = new SqlConnection(_mainConnectionString);
@@ -80,11 +67,19 @@ public class AuthService : IAuthService
                 if (!string.IsNullOrEmpty(hash) && hash.StartsWith("$2") &&
                     BCrypt.Net.BCrypt.Verify(password, hash))
                 {
-                    _logger.LogInformation("Staff login successful: {Username}", username);
+                    var role = reader["role"]?.ToString() ?? "Salesperson";
+                    var pk = Convert.ToInt32(reader["salesperson_id_pk"]);
+
+                    // Admin is never scoped to a salesperson id, even though the row has one.
+                    int? scopeId = string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)
+                        ? null
+                        : pk;
+
+                    _logger.LogInformation("Login successful: {Username} ({Role})", username, role);
                     return new LoginResult(
                         true,
-                        reader["role"]?.ToString() ?? "Salesperson",
-                        Convert.ToInt32(reader["salesperson_id_pk"]),
+                        role,
+                        scopeId,
                         reader["salesperson_name"]?.ToString() ?? username);
                 }
             }
@@ -109,8 +104,12 @@ public class AuthService : IAuthService
             new("LoginTime", DateTime.UtcNow.ToString("O"))
         };
 
-        if (salespersonId.HasValue)
+        // Only salespersons get a SalespersonId claim; admin is unscoped
+        if (!string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase)
+            && salespersonId.HasValue)
+        {
             claims.Add(new Claim("SalespersonId", salespersonId.Value.ToString()));
+        }
 
         var claimsIdentity = new ClaimsIdentity(claims,
             CookieAuthenticationDefaults.AuthenticationScheme);
@@ -143,8 +142,13 @@ public class AuthService : IAuthService
 
     public int? GetCurrentSalespersonId()
     {
-        var value = _httpContextAccessor.HttpContext?.User
-            .FindFirst("SalespersonId")?.Value;
+        var http = _httpContextAccessor.HttpContext;
+        if (http == null) return null;
+
+        // Admin always sees everything — never filter by a salesperson id
+        if (http.User.IsInRole("Admin")) return null;
+
+        var value = http.User.FindFirst("SalespersonId")?.Value;
         return int.TryParse(value, out var id) ? id : null;
     }
 

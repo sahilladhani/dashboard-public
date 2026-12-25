@@ -7,7 +7,7 @@ using LTGDashboard.Services;
 
 namespace LTGDashboard.Pages.Users;
 
-[Authorize]
+[Authorize(Roles = "Admin")]
 public class EditModel : PageModel
 {
     private readonly IUserService _userService;
@@ -32,7 +32,7 @@ public class EditModel : PageModel
 
     public async Task<IActionResult> OnGetAsync(int id)
     {
-        var salespersonId = _authService.GetCurrentSalespersonId();
+        var salespersonId = _authService.GetCurrentSalespersonId(); // null for admin
         var user = await _userService.GetUserByIdAsync(id, salespersonId);
         if (user == null) return NotFound();
 
@@ -49,7 +49,6 @@ public class EditModel : PageModel
             return Page();
         }
 
-        // Resolve salesperson name from the selected id
         if (Input.SalespersonId.HasValue)
         {
             var list = await _userService.GetSalespersonsAsync();

@@ -26,7 +26,7 @@ public class IndexModel : PageModel
         if (pageNumber < 1) pageNumber = 1;
 
         Mode = mode;
-        var salespersonId = _authService.GetCurrentSalespersonId();
+        var salespersonId = _authService.GetCurrentSalespersonId(); // null for admin
         const int pageSize = 25;
 
         var (users, totalCount) = await _userService.GetUsersAsync(
@@ -45,6 +45,9 @@ public class IndexModel : PageModel
 
     public async Task<IActionResult> OnPostToggleStatusAsync(int id, string? mode)
     {
+        if (!User.IsInRole("Admin"))
+            return Forbid();
+
         var user = await _userService.GetUserByIdAsync(id);
         if (user == null) return NotFound();
 
@@ -60,6 +63,9 @@ public class IndexModel : PageModel
 
     public async Task<IActionResult> OnPostDeleteAsync(int id)
     {
+        if (!User.IsInRole("Admin"))
+            return Forbid();
+
         var success = await _userService.DeleteUserAsync(id);
         TempData[success ? "Success" : "Error"] = success
             ? "User deleted successfully."

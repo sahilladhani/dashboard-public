@@ -1,6 +1,7 @@
 ﻿@{
     var currentPage = ViewContext.RouteData.Values["page"]?.ToString() ?? "";
     var currentMode = ViewContext.HttpContext.Request.Query["mode"].ToString();
+    var displayName = User.FindFirst("DisplayName")?.Value ?? User.Identity?.Name;
 }
 <!DOCTYPE html>
 <html lang="en">
@@ -52,7 +53,7 @@
                             </li>
                         }
 
-                        @if (currentPage != "/PendingUsers/Index")
+                        @if (User.IsInRole("Admin") && currentPage != "/PendingUsers/Index")
                         {
                             <li class="nav-item">
                                 <a class="nav-link" asp-page="/PendingUsers/Index">
@@ -73,7 +74,11 @@
                     <ul class="navbar-nav">
                         <li class="nav-item dropdown">
                             <a class="nav-link dropdown-toggle" href="#" id="userDropdown" role="button" data-bs-toggle="dropdown">
-                                <i class="bi bi-person-circle"></i> @User.Identity.Name
+                                <i class="bi bi-person-circle"></i> @displayName
+                                @if (User.IsInRole("Admin"))
+                                {
+                                    <span class="badge bg-primary ms-1">Admin</span>
+                                }
                             </a>
                             <ul class="dropdown-menu dropdown-menu-end">
                                 <li>

@@ -6,7 +6,7 @@ using LTGDashboard.Services;
 
 namespace LTGDashboard.Pages.PendingUsers;
 
-[Authorize]
+[Authorize(Roles = "Admin")]
 public class IndexModel : PageModel
 {
     private readonly IUserService _userService;
