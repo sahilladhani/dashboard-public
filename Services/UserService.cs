@@ -11,6 +11,19 @@ public interface IUserService
     Task<User?> GetUserByIdAsync(int userId, int? salespersonId = null);
     Task<List<ModuleInfo>> GetModulesAsync();
     Task<List<Salesperson>> GetSalespersonsAsync();
+
+    // Admin: all salespersons (including inactive)
+    Task<List<Salesperson>> GetAllSalespersonsAsync();
+
+    // Admin: change a salesperson password
+    Task<bool> UpdateSalespersonPasswordAsync(int salespersonId, string newPassword);
+
+    // Admin: enable/disable a salesperson login
+    Task<bool> UpdateSalespersonStatusAsync(int salespersonId, bool isActive);
+
+    // Dashboard: currently online client users (scoped for salespersons)
+    Task<List<OnlineUser>> GetOnlineUsersAsync(int? salespersonId = null);
+
     // Print log
     Task<List<PrintLog>> GetPrintLogAsync(int userId);
 
@@ -1068,6 +1081,150 @@ public class UserService : IUserService
             _logger.LogError(ex, "Error getting expiring-soon users");
         }
         return users;
+    }
+
+    // ==================== SALESPERSON ADMIN ====================
+
+    public async Task<List<Salesperson>> GetAllSalespersonsAsync()
+    {
+        var list = new List<Salesperson>();
+        try
+        {
+            using var conn = new SqlConnection(_mainConnectionString);
+            await conn.OpenAsync();
+
+            const string query = @"
+                SELECT salesperson_id_pk, salesperson_name, login_username, role, is_active
+                FROM [um_v2.1].[dbo].[tbl_um_salesperson]
+                WHERE role = 'Salesperson'
+                ORDER BY salesperson_name";
+
+            using var cmd = new SqlCommand(query, conn);
+            using var reader = await cmd.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                list.Add(new Salesperson
+                {
+                    Id = Convert.ToInt32(reader["salesperson_id_pk"]),
+                    Name = reader["salesperson_name"]?.ToString() ?? "",
+                    Username = reader["login_username"]?.ToString() ?? "",
+                    Role = reader["role"]?.ToString() ?? "Salesperson",
+                    IsActive = reader["is_active"] != DBNull.Value
+                        && Convert.ToBoolean(reader["is_active"])
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error getting all salespersons");
+        }
+        return list;
+    }
+
+    public async Task<bool> UpdateSalespersonPasswordAsync(int salespersonId, string newPassword)
+    {
+        try
+        {
+            var hash = BCrypt.Net.BCrypt.HashPassword(newPassword);
+
+            using var conn = new SqlConnection(_mainConnectionString);
+            await conn.OpenAsync();
+
+            const string query = @"
+                UPDATE [um_v2.1].[dbo].[tbl_um_salesperson]
+                SET password_hash = @Hash
+                WHERE salesperson_id_pk = @Id AND role = 'Salesperson'";
+
+            using var cmd = new SqlCommand(query, conn);
+            cmd.Parameters.AddWithValue("@Hash", hash);
+            cmd.Parameters.AddWithValue("@Id", salespersonId);
+
+            return await cmd.ExecuteNonQueryAsync() > 0;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error updating salesperson password: {Id}", salespersonId);
+            return false;
+        }
+    }
+
+    public async Task<bool> UpdateSalespersonStatusAsync(int salespersonId, bool isActive)
+    {
+        try
+        {
+            using var conn = new SqlConnection(_mainConnectionString);
+            await conn.OpenAsync();
+
+            const string query = @"
+                UPDATE [um_v2.1].[dbo].[tbl_um_salesperson]
+                SET is_active = @Active
+                WHERE salesperson_id_pk = @Id AND role = 'Salesperson'";
+
+            using var cmd = new SqlCommand(query, conn);
+            cmd.Parameters.AddWithValue("@Active", isActive);
+            cmd.Parameters.AddWithValue("@Id", salespersonId);
+
+            return await cmd.ExecuteNonQueryAsync() > 0;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error updating salesperson status: {Id}", salespersonId);
+            return false;
+        }
+    }
+
+    // ==================== ONLINE USERS ====================
+
+    public async Task<List<OnlineUser>> GetOnlineUsersAsync(int? salespersonId = null)
+    {
+        var list = new List<OnlineUser>();
+        try
+        {
+            using var conn = new SqlConnection(_mainConnectionString);
+            await conn.OpenAsync();
+
+            var scopeClause = salespersonId.HasValue
+                ? " AND u.[salesperson_id_fk] = @SalespersonId"
+                : "";
+
+            var query = $@"
+                SELECT s.[session_pk], s.[session_id], s.[user_id_pk], s.[login_time],
+                       s.[ip_address], s.[user_agent],
+                       u.[first_name], u.[user_name], u.[email], u.[SalespersonName]
+                FROM [um_v2.1].[dbo].[tbl_um_user_session] s
+                INNER JOIN [um_v2.1].[dbo].[tbl_um_user] u
+                    ON s.[user_id_pk] = u.[user_id_pk]
+                WHERE s.[is_active] = 1
+                  AND s.[logout_time] IS NULL{scopeClause}
+                ORDER BY s.[login_time] DESC";
+
+            using var cmd = new SqlCommand(query, conn);
+            if (salespersonId.HasValue)
+                cmd.Parameters.AddWithValue("@SalespersonId", salespersonId.Value);
+
+            using var reader = await cmd.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                list.Add(new OnlineUser
+                {
+                    SessionPk = Convert.ToInt32(reader["session_pk"]),
+                    SessionId = reader["session_id"]?.ToString() ?? "",
+                    UserId = Convert.ToInt32(reader["user_id_pk"]),
+                    LoginTime = reader["login_time"] as DateTime?,
+                    IpAddress = reader["ip_address"]?.ToString(),
+                    UserAgent = reader["user_agent"]?.ToString(),
+                    FirstName = reader["first_name"]?.ToString() ?? "",
+                    UserName = reader["user_name"]?.ToString() ?? "",
+                    Email = reader["email"]?.ToString() ?? "",
+                    SalespersonName = reader["SalespersonName"]?.ToString()
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error getting online users");
+        }
+        return list;
     }
 
     public async Task ExpireOverdueAccountsAsync()

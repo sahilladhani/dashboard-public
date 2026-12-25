@@ -121,3 +121,55 @@
         </div>
     </div>
 </div>
+
+<div class="row mt-4">
+    <div class="col-12">
+        <div class="card shadow-sm">
+            <div class="card-header bg-white">
+                <h5 class="mb-0">
+                    <i class="bi bi-wifi"></i> Currently Online
+                    <span class="badge bg-success ms-1">@Model.OnlineUsers.Count</span>
+                </h5>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm table-hover mb-0 align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th>User ID</th>
+                            <th>Name</th>
+                            <th>Username</th>
+                            <th>Email</th>
+                            <th>Salesperson</th>
+                            <th>Login Time</th>
+                            <th>IP Address</th>
+                            <th>User Agent</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (!Model.OnlineUsers.Any())
+                        {
+                            <tr>
+                                <td colspan="8" class="text-center text-muted py-3">
+                                    <i class="bi bi-wifi-off"></i> No users currently online.
+                                </td>
+                            </tr>
+                        }
+                        @foreach (var u in Model.OnlineUsers)
+                        {
+                            <tr>
+                                <td>@u.UserId</td>
+                                <td><strong>@u.FirstName</strong></td>
+                                <td>@u.UserName</td>
+                                <td>@u.Email</td>
+                                <td>@u.SalespersonName</td>
+                                <td>@(u.LoginTime?.ToString("dd MMM yyyy HH:mm") ?? "-")</td>
+                                <td>@u.IpAddress</td>
+                                <td class="text-truncate" style="max-width: 250px;">@u.UserAgent</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>

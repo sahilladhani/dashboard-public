@@ -1,6 +1,8 @@
 ﻿using LTGDashboard.Services;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Data.SqlClient;
 using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -31,6 +33,39 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
     {
         options.LoginPath = "/Account/Login";
         options.AccessDeniedPath = "/Account/AccessDenied";
+
+        options.Events.OnValidatePrincipal = async ctx =>
+        {
+            if (ctx.Principal?.IsInRole("Admin") == true) return;
+
+            var spIdClaim = ctx.Principal?.FindFirst("SalespersonId")?.Value;
+            if (!int.TryParse(spIdClaim, out var spId)) return;
+
+            try
+            {
+                var connStr = builder.Configuration.GetConnectionString("MainDb");
+                if (string.IsNullOrEmpty(connStr)) return;
+
+                using var conn = new SqlConnection(connStr);
+                await conn.OpenAsync();
+
+                using var cmd = new SqlCommand(
+                    "SELECT is_active FROM [um_v2.1].[dbo].[tbl_um_salesperson] WHERE salesperson_id_pk = @Id AND role = 'Salesperson'",
+                    conn);
+                cmd.Parameters.AddWithValue("@Id", spId);
+
+                var result = await cmd.ExecuteScalarAsync();
+                if (result == null || result == DBNull.Value || !Convert.ToBoolean(result))
+                {
+                    ctx.RejectPrincipal();
+                    await ctx.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                }
+            }
+            catch
+            {
+                // If the DB check fails, do not lock everyone out.
+            }
+        };
 
         options.Events.OnRedirectToLogin = ctx =>
         {

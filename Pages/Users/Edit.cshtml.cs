@@ -11,12 +11,12 @@ namespace LTGDashboard.Pages.Users;
 public class EditModel : PageModel
 {
     private readonly IUserService _userService;
-    private readonly IAuthService _authService;
+    private readonly ILogger<EditModel> _logger;
 
-    public EditModel(IUserService userService, IAuthService authService)
+    public EditModel(IUserService userService, ILogger<EditModel> logger)
     {
         _userService = userService;
-        _authService = authService;
+        _logger = logger;
     }
 
     [BindProperty]
@@ -32,9 +32,19 @@ public class EditModel : PageModel
 
     public async Task<IActionResult> OnGetAsync(int id)
     {
-        var salespersonId = _authService.GetCurrentSalespersonId(); // null for admin
-        var user = await _userService.GetUserByIdAsync(id, salespersonId);
-        if (user == null) return NotFound();
+        if (id <= 0)
+        {
+            TempData["Error"] = "Invalid user.";
+            return RedirectToPage("/Users/Index");
+        }
+
+        // Admin-only page: do NOT scope by salesperson.
+        var user = await _userService.GetUserByIdAsync(id, null);
+        if (user == null)
+        {
+            TempData["Error"] = "User not found.";
+            return RedirectToPage("/Users/Index");
+        }
 
         Input = user;
         await LoadDropdownAsync(Input.SalespersonId);
@@ -49,12 +59,26 @@ public class EditModel : PageModel
             return Page();
         }
 
+        var existing = await _userService.GetUserByIdAsync(Input.UserId, null);
+        if (existing == null)
+        {
+            TempData["Error"] = "User not found.";
+            return RedirectToPage("/Users/Index");
+        }
+
         if (Input.SalespersonId.HasValue)
         {
             var list = await _userService.GetSalespersonsAsync();
             var selected = list.FirstOrDefault(s => s.Id == Input.SalespersonId.Value);
-            if (selected != null)
-                Input.SalespersonName = selected.Name;
+            if (selected == null)
+            {
+                ModelState.AddModelError("Input.SalespersonId",
+                    "Selected salesperson is not available.");
+                await LoadDropdownAsync(Input.SalespersonId);
+                return Page();
+            }
+
+            Input.SalespersonName = selected.Name;
         }
         else
         {
@@ -64,6 +88,7 @@ public class EditModel : PageModel
         var success = await _userService.UpdateUserAsync(Input);
         if (!success)
         {
+            _logger.LogWarning("Failed to update user {UserId}", Input.UserId);
             ModelState.AddModelError(string.Empty, "Failed to update user.");
             await LoadDropdownAsync(Input.SalespersonId);
             return Page();

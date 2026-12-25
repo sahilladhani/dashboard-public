@@ -19,6 +19,7 @@ public class IndexModel : PageModel
 
     public DashboardViewModel Dashboard { get; private set; } = new();
     public List<User> ExpiringSoon { get; private set; } = new();
+    public List<OnlineUser> OnlineUsers { get; private set; } = new();
 
     public async Task OnGetAsync()
     {
@@ -26,5 +27,6 @@ public class IndexModel : PageModel
         var salespersonId = _authService.GetCurrentSalespersonId();
         Dashboard = await _userService.GetDashboardCountsAsync(salespersonId);
         ExpiringSoon = await _userService.GetExpiringSoonAsync(salespersonId, 7);
+        OnlineUsers = await _userService.GetOnlineUsersAsync(salespersonId);
     }
 }

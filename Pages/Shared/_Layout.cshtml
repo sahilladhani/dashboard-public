@@ -62,6 +62,15 @@
                             </li>
                         }
 
+                        @if (User.IsInRole("Admin") && currentPage != "/Salespersons/Index")
+                        {
+                            <li class="nav-item">
+                                <a class="nav-link" asp-page="/Salespersons/Index">
+                                    <i class="bi bi-person-badge"></i> Salespersons
+                                </a>
+                            </li>
+                        }
+
                         @if (currentPage != "/Users/Index" || currentMode != "Expired")
                         {
                             <li class="nav-item">
