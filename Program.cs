@@ -58,16 +58,12 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.SlidingExpiration = true;
         options.Cookie.HttpOnly = true;
 
-        // HTTPS-only in production; allow HTTP in development
         options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
             ? CookieSecurePolicy.SameAsRequest
             : CookieSecurePolicy.Always;
 
-        // Lax is recommended for login redirects
         options.Cookie.SameSite = SameSiteMode.Lax;
 
-        // __Host- prefix requires Secure, so only use it in production.
-        // In development over HTTP, the browser would reject the cookie.
         if (!builder.Environment.IsDevelopment())
         {
             options.Cookie.Name = "__Host-LTGAuth";
@@ -135,7 +131,6 @@ else
 
 app.UseHttpsRedirection();
 
-// Static files must run before routing
 app.UseStaticFiles();
 
 app.UseRouting();
@@ -154,6 +149,14 @@ app.Use(async (context, next) =>
     context.Response.Headers.Append("X-XSS-Protection", "1; mode=block");
     context.Response.Headers.Append("Referrer-Policy", "strict-origin-when-cross-origin");
     await next();
+});
+
+// Root "/" → login page (or Dashboard if already signed in)
+app.MapGet("/", (HttpContext http) =>
+{
+    return Results.Redirect(http.User.Identity?.IsAuthenticated == true
+        ? "/Dashboard"
+        : "/Account/Login");
 });
 
 app.MapHealthChecks("/health");
