@@ -1,6 +1,7 @@
 ﻿using LTGDashboard.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.CookiePolicy;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -204,12 +205,22 @@ builder.Services.AddRateLimiter(options =>
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0
             }));
+
+    options.AddFixedWindowLimiter("login", limiterOptions =>
+    {
+        limiterOptions.PermitLimit = 5; // Only 5 attempts per minute
+        limiterOptions.Window = TimeSpan.FromMinutes(1);
+        limiterOptions.QueueLimit = 0;
+    });
 });
 
 builder.WebHost.ConfigureKestrel(options =>
 {
     options.Limits.MaxRequestBodySize = 1 * 1024 * 1024; // 1 MB
 });
+
+// Per-request CSP nonce
+builder.Services.AddSingleton<IHttpContextAccessor, HttpContextAccessor>();
 
 var app = builder.Build();
 
@@ -239,25 +250,38 @@ app.UseHttpsRedirection();
 app.UseStaticFiles();
 app.UseRouting();
 app.UseCors("AllowFrontend");
+app.UseCookiePolicy(new CookiePolicyOptions
+{
+    MinimumSameSitePolicy = SameSiteMode.Lax,
+    HttpOnly = HttpOnlyPolicy.Always,
+    Secure = CookieSecurePolicy.Always // Use Always in production
+});
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseSession();
 app.UseRateLimiter();
 
-// ---------- Security headers ----------
+// ---------- Security headers with per-request nonce ----------
 app.Use(async (context, next) =>
 {
+    // Generate a fresh nonce per request
+    var nonce = Convert.ToBase64String(
+        System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
+
+    // Store for Razor views to read (in base64 form, as the browser expects)
+    context.Items["CspNonce"] = nonce;
+
     context.Response.Headers.Append("X-Content-Type-Options", "nosniff");
     context.Response.Headers.Append("X-Frame-Options", "DENY");
     context.Response.Headers.Append("Referrer-Policy", "strict-origin-when-cross-origin");
     context.Response.Headers.Append("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
     context.Response.Headers.Append("Content-Security-Policy",
-        "default-src 'self'; " +
-        "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://code.jquery.com; " +
-        "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; " +
-        "img-src 'self' data: https://cdn.jsdelivr.net; " +
-        "font-src 'self' https://cdn.jsdelivr.net; " +
-        "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self';");
+        $"default-src 'self'; " +
+        $"script-src 'self' 'nonce-{nonce}' https://cdn.jsdelivr.net https://code.jquery.com; " +
+        $"style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; " +
+        $"img-src 'self' data: https://cdn.jsdelivr.net; " +
+        $"font-src 'self' https://cdn.jsdelivr.net; " +
+        $"connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self';");
 
     await next();
 });
