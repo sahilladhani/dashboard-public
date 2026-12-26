@@ -105,6 +105,9 @@
                         <td>@user.UserId</td>
                         <td>
                             <strong>@user.FirstName</strong>
+                            <span class="badge @user.AccountTypeBadgeClass ms-1">
+                                @user.AccountTypeDisplay
+                            </span>
                             @if (user.Demo)
                             {
                                 <span class="badge bg-warning text-dark">Demo</span>

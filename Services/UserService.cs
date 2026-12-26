@@ -33,6 +33,7 @@ public interface IUserService
     Task<int> GetExpiringSoonCountAsync(int? salespersonId = null, int days = 7);
     Task<bool> UpdateUserAsync(User user);
     Task<bool> UpdateUserStatusAsync(int userId, bool status);
+    Task<bool> UpdateUserAccountTypeAsync(int userId, string accountType);
     Task<bool> DeleteUserAsync(int userId);
     Task<bool> UpdateUserFeaturesAsync(int userId, Dictionary<string, bool> features);
     Task<bool> UpdateUserFinancialsAsync(int userId, decimal finalAmount, decimal paidAmount);
@@ -44,8 +45,13 @@ public interface IUserService
     Task<(List<PendingUser> Users, int TotalCount)> GetPendingUsersAsync(
         string? search, int page, int pageSize);
     Task<PendingUser?> GetPendingUserByIdAsync(int uniqueId);
-    Task<bool> TransferPendingUserAsync(int uniqueId, decimal paidAmount, bool isDemo,
-        int? salespersonId = null);
+    Task<bool> TransferPendingUserAsync(
+    int uniqueId,
+    decimal paidAmount,
+    bool isDemo,
+    int? salespersonId = null,
+    string accountType = "Paid");
+
     Task<bool> DeletePendingUserAsync(int uniqueId);
 
     // History
@@ -186,7 +192,7 @@ public class UserService : IUserService
                     u.[user_id_pk], u.[first_name], u.[user_name], u.[email], u.[phone],
                     u.[CompanyName], u.[SalespersonName], u.[salesperson_id_fk],
                     u.[data_entered_date], u.[expiry_date], u.[disabled_date],
-                    u.[user_status], u.[demo], u.[finalAmount], u.[paid_amount],
+                    u.[user_status], u.[demo], u.[account_type], u.[finalAmount], u.[paid_amount],
                     ISNULL(p.[read_incometax], 0) AS read_incometax,
                     ISNULL(p.[read_wht], 0) AS read_wht,
                     ISNULL(p.[read_stax], 0) AS read_stax,
@@ -244,6 +250,9 @@ public class UserService : IUserService
             UserStatus = reader["user_status"] != DBNull.Value
                 && Convert.ToBoolean(reader["user_status"]),
             Demo = reader["demo"] != DBNull.Value && Convert.ToBoolean(reader["demo"]),
+            AccountType = reader["account_type"] != DBNull.Value
+    ? reader["account_type"].ToString() ?? "Paid"
+    : "Paid",
             FinalAmount = reader["finalAmount"] != DBNull.Value
                 ? Convert.ToDecimal(reader["finalAmount"]) : 0,
             PaidAmount = reader["paid_amount"] != DBNull.Value
@@ -276,7 +285,7 @@ public class UserService : IUserService
                     u.[user_id_pk], u.[first_name], u.[user_name], u.[email], u.[phone],
                     u.[CompanyName], u.[SalespersonName], u.[salesperson_id_fk],
                     u.[data_entered_date], u.[expiry_date], u.[disabled_date],
-                    u.[user_status], u.[demo], u.[finalAmount], u.[paid_amount],
+                    u.[user_status], u.[demo], u.[account_type], u.[finalAmount], u.[paid_amount],
                     ISNULL(p.[read_incometax], 0) AS read_incometax,
                     ISNULL(p.[read_wht], 0) AS read_wht,
                     ISNULL(p.[read_stax], 0) AS read_stax,
@@ -385,6 +394,7 @@ public class UserService : IUserService
 
             var query = @"
                 UPDATE [um_v2.1].[dbo].[tbl_um_user] SET
+[account_type] = @AccountType,
                     [first_name] = @FirstName,
                     [user_name] = @UserName,
                     [email] = @Email,
@@ -396,6 +406,8 @@ public class UserService : IUserService
                 WHERE [user_id_pk] = @UserId";
 
             using var cmd = new SqlCommand(query, conn);
+            cmd.Parameters.AddWithValue("@AccountType",
+    string.IsNullOrWhiteSpace(user.AccountType) ? "Paid" : user.AccountType);
             cmd.Parameters.AddWithValue("@UserId", user.UserId);
             cmd.Parameters.AddWithValue("@FirstName", user.FirstName);
             cmd.Parameters.AddWithValue("@UserName", user.UserName);
@@ -413,7 +425,32 @@ public class UserService : IUserService
             return false;
         }
     }
+    public async Task<bool> UpdateUserAccountTypeAsync(int userId, string accountType)
+    {
+        try
+        {
+            using var conn = new SqlConnection(_mainConnectionString);
+            await conn.OpenAsync();
 
+            const string query = @"
+            UPDATE [um_v2.1].[dbo].[tbl_um_user]
+            SET [account_type] = @AccountType,
+                [data_modified_date] = GETDATE()
+            WHERE [user_id_pk] = @UserId";
+
+            using var cmd = new SqlCommand(query, conn);
+            cmd.Parameters.AddWithValue("@AccountType",
+                string.IsNullOrWhiteSpace(accountType) ? "Paid" : accountType);
+            cmd.Parameters.AddWithValue("@UserId", userId);
+
+            return await cmd.ExecuteNonQueryAsync() > 0;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error updating account type: {UserId}", userId);
+            return false;
+        }
+    }
     public async Task<bool> UpdateUserStatusAsync(int userId, bool status)
     {
         try
@@ -769,8 +806,12 @@ public class UserService : IUserService
         return null;
     }
 
-    public async Task<bool> TransferPendingUserAsync(int uniqueId, decimal paidAmount,
-        bool isDemo, int? salespersonId = null)
+    public async Task<bool> TransferPendingUserAsync(
+    int uniqueId,
+    decimal paidAmount,
+    bool isDemo,
+    int? salespersonId = null,
+    string accountType = "Paid")
     {
         try
         {
@@ -801,7 +842,7 @@ public class UserService : IUserService
             }
 
             var uniqueUsername = await GetUniqueUsernameAsync(conn, pendingUser.Username);
-
+            accountType = string.IsNullOrWhiteSpace(accountType) ? "Paid" : accountType;
             var duration = pendingUser.Duration;
             var expiryDate = DateTime.Now.AddDays(duration);
 
@@ -810,13 +851,13 @@ public class UserService : IUserService
                 ([first_name], [phone], [email], [user_role], [user_name], [password],
                  [user_status], [data_entered_date], [data_entered_by], [data_modified_date], [data_modified_by],
                  [printlimit], [CompanyName], [SalespersonName], [salesperson_id_fk],
-                 [finalAmount], [expiry_date], [demo], [paid_amount])
+                 [finalAmount], [expiry_date], [demo], [account_type], [paid_amount])
                 OUTPUT INSERTED.user_id_pk
                 VALUES
                 (@FirstName, @Phone, @Email, 'User', @UserName, @Password,
                  1, @DataEnteredDate, 1, GETDATE(), 1,
                  20, @CompanyName, @SalespersonName, @SalespersonId,
-                 @FinalAmount, @ExpiryDate, @IsDemo, @PaidAmount)";
+                 @FinalAmount, @ExpiryDate, @IsDemo, @AccountType, @PaidAmount)";
 
             int newUserId;
             using (var cmd = new SqlCommand(insertQuery, conn))
@@ -834,6 +875,7 @@ public class UserService : IUserService
                 cmd.Parameters.AddWithValue("@ExpiryDate", isDemo ? DBNull.Value : expiryDate);
                 cmd.Parameters.AddWithValue("@IsDemo", isDemo);
                 cmd.Parameters.AddWithValue("@PaidAmount", paidAmount);
+                cmd.Parameters.AddWithValue("@AccountType", accountType);
 
                 newUserId = Convert.ToInt32(await cmd.ExecuteScalarAsync());
             }
@@ -1087,7 +1129,7 @@ public class UserService : IUserService
                     u.[user_id_pk], u.[first_name], u.[user_name], u.[email], u.[phone],
                     u.[CompanyName], u.[SalespersonName], u.[salesperson_id_fk],
                     u.[data_entered_date], u.[expiry_date], u.[disabled_date],
-                    u.[user_status], u.[demo], u.[finalAmount], u.[paid_amount],
+                    u.[user_status], u.[demo], u.[account_type], u.[finalAmount], u.[paid_amount],
                     ISNULL(p.[read_incometax], 0) AS read_incometax,
                     ISNULL(p.[read_wht], 0) AS read_wht,
                     ISNULL(p.[read_stax], 0) AS read_stax,

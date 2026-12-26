@@ -52,6 +52,7 @@ public class FinanceService : IFinanceService
                        ISNULL(u.[paid_amount], 0) AS Paid
                 FROM [um_v2.1].[dbo].[tbl_um_user] u
                 WHERE u.[demo] = 0
+                  AND ISNULL(u.[account_type], 'Paid') = 'Paid'
                   AND ISNULL(u.[finalAmount], 0) <> ISNULL(u.[paid_amount], 0)
                   {searchClause}
                 ORDER BY ABS(ISNULL(u.[finalAmount], 0) - ISNULL(u.[paid_amount], 0)) DESC,
@@ -93,6 +94,7 @@ public class FinanceService : IFinanceService
                 FROM [um_v2.1].[dbo].[tbl_um_user] u
                 WHERE u.[data_entered_date] IS NOT NULL
                   AND u.[demo] = 0
+                  AND ISNULL(u.[account_type], 'Paid') = 'Paid'
                 GROUP BY YEAR(u.[data_entered_date]), MONTH(u.[data_entered_date])
                 ORDER BY [Year] DESC, [Month] DESC";
 
@@ -143,6 +145,7 @@ public class FinanceService : IFinanceService
                 FROM [um_v2.1].[dbo].[tbl_um_user] u
                 WHERE u.[data_entered_date] IS NOT NULL
                   AND u.[demo] = 0
+                  AND ISNULL(u.[account_type], 'Paid') = 'Paid'
                 GROUP BY YEAR(u.[data_entered_date])
                 ORDER BY [Year] DESC";
 
@@ -193,6 +196,7 @@ public class FinanceService : IFinanceService
                 FROM [um_v2.1].[dbo].[tbl_um_user] u
                 WHERE u.[data_entered_date] IS NOT NULL
                   AND u.[demo] = 0
+                  AND ISNULL(u.[account_type], 'Paid') = 'Paid'
                   AND YEAR(u.[data_entered_date]) = @Year
                   AND (@Month IS NULL OR MONTH(u.[data_entered_date]) = @Month)
                 ORDER BY u.[data_entered_date] DESC, u.[user_id_pk] DESC";

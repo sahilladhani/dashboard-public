@@ -11,7 +11,7 @@ namespace LTGDashboard.Pages.PendingUsers;
 public class TransferModel : PageModel
 {
     private readonly IUserService _userService;
-
+    public string AccountType { get; set; } = "Paid";
     public TransferModel(IUserService userService) => _userService = userService;
 
     public PendingUser User { get; private set; } = new();
@@ -31,7 +31,8 @@ public class TransferModel : PageModel
         return Page();
     }
 
-    public async Task<IActionResult> OnPostAsync(int id, decimal paidAmount, int? salespersonId)
+    public async Task<IActionResult> OnPostAsync(
+    int id, decimal paidAmount, int? salespersonId, string accountType)
     {
         var pendingUser = await _userService.GetPendingUserByIdAsync(id);
         if (pendingUser == null) return NotFound();
@@ -44,8 +45,9 @@ public class TransferModel : PageModel
         }
 
         var isDemo = pendingUser.Duration == 7;
+
         var success = await _userService.TransferPendingUserAsync(
-            id, paidAmount, isDemo, salespersonId);
+            id, paidAmount, isDemo, salespersonId, accountType);
 
         TempData[success ? "Success" : "Error"] = success
             ? $"User '{pendingUser.CustomerName}' transferred successfully!"

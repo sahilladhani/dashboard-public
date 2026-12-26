@@ -59,6 +59,10 @@ namespace LTGDashboard.Models
         [Display(Name = "Paid Amount")]
         public decimal PaidAmount { get; set; }
 
+        // NEW: database column account_type
+        [Display(Name = "Account Type")]
+        public string AccountType { get; set; } = "Paid";
+
         // Features
         public bool ReadIncomeTax { get; set; }
         public bool ReadWht { get; set; }
@@ -72,10 +76,24 @@ namespace LTGDashboard.Models
 
         // Computed
         public string StatusText => UserStatus ? "Active" : "Disabled";
-        public string AccountType => Demo ? "Demo" : "Full";
+
+        public string AccountTypeDisplay =>
+            string.IsNullOrWhiteSpace(AccountType) ? "Paid" : AccountType;
+
+        public bool IsBillable =>
+            string.Equals(AccountTypeDisplay, "Paid", StringComparison.OrdinalIgnoreCase);
+
+        public string AccountTypeBadgeClass => AccountTypeDisplay switch
+        {
+            "Complimentary" => "bg-info text-dark",
+            "Company" => "bg-dark",
+            _ => "bg-primary"
+        };
+
         public bool IsExpiringSoon => !Demo && ExpiryDate.HasValue
             && ExpiryDate.Value >= DateTime.Today
             && ExpiryDate.Value <= DateTime.Today.AddDays(7);
+
         public bool IsExpired => !Demo && ExpiryDate.HasValue
             && ExpiryDate.Value < DateTime.Today;
     }
@@ -99,6 +117,7 @@ namespace LTGDashboard.Models
         public string? CompanyName { get; set; }
         public string? SalespersonName { get; set; }
         public DateTime? Date { get; set; }
+
         public bool Itax { get; set; }
         public bool Wtax { get; set; }
         public bool Stax { get; set; }
@@ -108,6 +127,7 @@ namespace LTGDashboard.Models
         public bool CompanyLaw { get; set; }
         public bool IpLaw { get; set; }
         public bool ItrIndia { get; set; }
+
         public decimal FinalAmount { get; set; }
         public int Duration { get; set; }
 
