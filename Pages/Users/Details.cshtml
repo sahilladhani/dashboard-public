@@ -2,18 +2,13 @@
 @model LTGDashboard.Pages.Users.DetailsModel
 @{
     ViewData["Title"] = "User Details";
+    var canEdit = User.IsInRole("Admin");
     var passwordHistory = Model.PasswordHistory;
     var loginHistory = Model.LoginHistory;
     var printLogs = Model.PrintLogs;
     var modules = Model.Modules;
+    var reports = Model.Reports;
 }
-
-<div class="d-flex justify-content-between align-items-center mb-4">
-    <h2><i class="bi bi-person-badge"></i> @Model.User.FirstName</h2>
-    <a asp-page="/Users/Index" class="btn btn-secondary">
-        <i class="bi bi-arrow-left"></i> Back to List
-    </a>
-</div>
 
 @if (TempData["Success"] != null)
 {
@@ -24,287 +19,706 @@
     <div class="alert alert-danger">@TempData["Error"]</div>
 }
 
-<div class="row g-4">
-    <div class="col-lg-6">
-        <div class="card shadow-sm h-100">
-            <div class="card-header bg-white d-flex justify-content-between align-items-center">
-                <h5 class="mb-0"><i class="bi bi-person"></i> User Information</h5>
+@* ===== STATUS BAR ===== *@
+<div class="alert @(Model.User.UserStatus ? "alert-success" : "alert-danger") d-flex justify-content-between align-items-center shadow-sm">
+    <div>
+        <i class="bi @(Model.User.UserStatus ? "bi-check-circle-fill" : "bi-slash-circle-fill")"></i>
+        <strong>Account Status:</strong> @Model.User.StatusText
+    </div>
 
-                @if (User.IsInRole("Admin"))
+    @if (canEdit)
+    {
+        <div class="d-flex gap-2">
+            @if (Model.User.UserStatus)
+            {
+                <form method="post" asp-page-handler="ToggleStatus"
+                      asp-route-id="@Model.User.UserId" class="m-0"
+                      onsubmit="return confirm('Disable this account?');">
+                    <button type="submit" class="btn btn-sm btn-outline-danger">
+                        <i class="bi bi-slash-circle"></i> Disable Account
+                    </button>
+                </form>
+
+                <button type="button" class="btn btn-sm btn-outline-primary"
+                        data-bs-toggle="modal" data-bs-target="#renewModal">
+                    <i class="bi bi-arrow-repeat"></i> Renew / Extend
+                </button>
+            }
+            else
+            {
+                <button type="button" class="btn btn-sm btn-success"
+                        data-bs-toggle="modal" data-bs-target="#renewModal">
+                    <i class="bi bi-arrow-repeat"></i> Renew &amp; Enable
+                </button>
+            }
+        </div>
+    }
+</div>
+
+@* ===== HEADER + BADGES ===== *@
+<div class="d-flex justify-content-between align-items-start mb-4">
+    <div>
+        <h2><i class="bi bi-person-badge"></i> @Model.User.FirstName</h2>
+
+        <div class="d-flex flex-wrap gap-2 mt-2">
+            <span class="badge @Model.User.AccountTypeBadgeClass">
+                @Model.User.AccountTypeDisplay
+            </span>
+
+            @if (Model.User.Demo)
+            {
+                <span class="badge bg-warning text-dark"><i class="bi bi-hourglass-split"></i> Demo</span>
+            }
+
+            @if (Model.IsOnline)
+            {
+                <span class="badge bg-success"><i class="bi bi-wifi"></i> Online</span>
+            }
+            else
+            {
+                <span class="badge bg-secondary"><i class="bi bi-wifi-off"></i> Offline</span>
+            }
+
+            @if (Model.DaysLeft is int days)
+            {
+                if (days < 0)
                 {
-                    <form method="post"
-                          asp-page-handler="UpdateAccountType"
-                          asp-route-id="@Model.User.UserId"
-                          class="d-flex gap-2 align-items-center">
-                        <select name="accountType" class="form-select form-select-sm"
-                                style="width: auto;">
-                            <option value="Paid"
-                                    selected="@(Model.User.AccountTypeDisplay == "Paid" ? "selected" : null)">
-                                Paid
-                            </option>
-                            <option value="Complimentary"
-                                    selected="@(Model.User.AccountTypeDisplay == "Complimentary" ? "selected" : null)">
-                                Complimentary
-                            </option>
-                            <option value="Company"
-                                    selected="@(Model.User.AccountTypeDisplay == "Company" ? "selected" : null)">
-                                Company
-                            </option>
-                        </select>
-                        <button type="submit" class="btn btn-sm btn-primary">Save</button>
-                    </form>
+                    <span class="badge bg-danger">Expired @(Math.Abs(days)) day(s) ago</span>
                 }
+                else if (days == 0)
+                {
+                    <span class="badge bg-danger">Expires today</span>
+                }
+                else if (days <= 7)
+                {
+                    <span class="badge bg-warning text-dark">@days day(s) left</span>
+                }
+                else
+                {
+                    <span class="badge bg-success">@days day(s) left</span>
+                }
+            }
+            else
+            {
+                <span class="badge bg-secondary">No expiry</span>
+            }
+        </div>
+    </div>
+
+    <a asp-page="/Users/Index" class="btn btn-secondary">
+        <i class="bi bi-arrow-left"></i> Back to List
+    </a>
+</div>
+
+@* ===== USER INFORMATION ===== *@
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center">
+        <h5 class="mb-0"><i class="bi bi-person"></i> User Information</h5>
+
+        @if (canEdit)
+        {
+            <div class="d-flex gap-2">
+                <form method="post" asp-page-handler="UpdateAccountType"
+                      asp-route-id="@Model.User.UserId" class="d-flex gap-2 align-items-center">
+                    <select name="accountType" class="form-select form-select-sm" style="width: auto;">
+                        <option value="Paid" selected="@(Model.User.AccountTypeDisplay == "Paid" ? "selected" : null)">Paid</option>
+                        <option value="Complimentary" selected="@(Model.User.AccountTypeDisplay == "Complimentary" ? "selected" : null)">Complimentary</option>
+                        <option value="Company" selected="@(Model.User.AccountTypeDisplay == "Company" ? "selected" : null)">Company</option>
+                    </select>
+                    <button type="submit" class="btn btn-sm btn-primary">Save</button>
+                </form>
+
+                <button type="button" class="btn btn-sm btn-primary"
+                        data-bs-toggle="collapse" data-bs-target="#userInfoEdit">
+                    <i class="bi bi-pencil"></i> Edit User Information
+                </button>
+            </div>
+        }
+    </div>
+
+    <div class="card-body">
+        <dl class="row mb-0">
+            <dt class="col-sm-4">ID</dt>
+            <dd class="col-sm-8">@Model.User.UserId</dd>
+
+            <dt class="col-sm-4">Full Name</dt>
+            <dd class="col-sm-8">@Model.User.FirstName</dd>
+
+            <dt class="col-sm-4">Username</dt>
+            <dd class="col-sm-8">@Model.User.UserName</dd>
+
+            <dt class="col-sm-4">Email</dt>
+            <dd class="col-sm-8">@Model.User.Email</dd>
+
+            <dt class="col-sm-4">Phone</dt>
+            <dd class="col-sm-8">@Model.User.Phone</dd>
+
+            <dt class="col-sm-4">Company</dt>
+            <dd class="col-sm-8">@Model.User.CompanyName</dd>
+
+            <dt class="col-sm-4">Salesperson</dt>
+            <dd class="col-sm-8">@Model.User.SalespersonName</dd>
+
+            <dt class="col-sm-4">Account Type</dt>
+            <dd class="col-sm-8">
+                <span class="badge @Model.User.AccountTypeBadgeClass">@Model.User.AccountTypeDisplay</span>
+            </dd>
+
+            <dt class="col-sm-4">Status</dt>
+            <dd class="col-sm-8">
+                <span class="badge @(Model.User.UserStatus ? "bg-success" : "bg-danger")">@Model.User.StatusText</span>
+                @if (Model.User.Demo)
+                {
+                    <span class="badge bg-warning text-dark">Demo</span>
+                }
+            </dd>
+
+            <dt class="col-sm-4">Created</dt>
+            <dd class="col-sm-8">@(Model.User.DataEnteredDate?.ToString("dd MMM yyyy HH:mm") ?? "-")</dd>
+
+            <dt class="col-sm-4">Expiry</dt>
+            <dd class="col-sm-8">@(Model.User.ExpiryDate?.ToString("dd MMM yyyy") ?? "-")</dd>
+
+            <dt class="col-sm-4">Disabled On</dt>
+            <dd class="col-sm-8">@(Model.User.DisabledDate?.ToString("dd MMM yyyy HH:mm") ?? "-")</dd>
+
+            <dt class="col-sm-4">Expected Amount</dt>
+            <dd class="col-sm-8">PKR @Model.User.FinalAmount.ToString("N0")</dd>
+
+            <dt class="col-sm-4">Paid Amount</dt>
+            <dd class="col-sm-8">PKR @Model.User.PaidAmount.ToString("N0")</dd>
+        </dl>
+    </div>
+
+    @if (canEdit)
+    {
+        <div class="collapse" id="userInfoEdit">
+            <div class="card-body border-top">
+                <form method="post" asp-page-handler="SaveUserInfo" asp-route-id="@Model.User.UserId">
+                    <input type="hidden" asp-for="Input.UserId" />
+
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label">Full Name</label>
+                            <input asp-for="Input.FirstName" class="form-control" />
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Username</label>
+                            <input class="form-control" value="@Model.User.UserName" readonly />
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Email</label>
+                            <input asp-for="Input.Email" class="form-control" />
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Phone</label>
+                            <input asp-for="Input.Phone" class="form-control" />
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Company</label>
+                            <input asp-for="Input.CompanyName" class="form-control" />
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Salesperson</label>
+                            <select asp-for="Input.SalespersonId" asp-items="Model.Salespersons" class="form-select">
+                                <option value="">Other / Unassigned</option>
+                            </select>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Paid Amount</label>
+                            <input asp-for="Input.PaidAmount" class="form-control" type="number" step="0.01" />
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Created</label>
+                            <input class="form-control" value="@(Model.User.DataEnteredDate?.ToString("dd MMM yyyy HH:mm") ?? "-")" readonly />
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Expiry</label>
+                            <input class="form-control" value="@(Model.User.ExpiryDate?.ToString("dd MMM yyyy") ?? "-")" readonly />
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Disabled On</label>
+                            <input class="form-control" value="@(Model.User.DisabledDate?.ToString("dd MMM yyyy HH:mm") ?? "-")" readonly />
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Expected Amount</label>
+                            <input class="form-control" value="@Model.User.FinalAmount.ToString("N0")" readonly />
+                        </div>
+                    </div>
+
+                    <div class="mt-3 d-flex gap-2">
+                        <button type="submit" class="btn btn-primary">
+                            <i class="bi bi-save"></i> Save Changes
+                        </button>
+                        <button type="button" class="btn btn-secondary"
+                                data-bs-toggle="collapse" data-bs-target="#userInfoEdit">
+                            <i class="bi bi-x-circle"></i> Cancel
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    }
+</div>
+
+@* ===== FEATURES / MODULES ===== *@
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center">
+        <h5 class="mb-0"><i class="bi bi-list-check"></i> Features / Modules</h5>
+
+        @if (canEdit)
+        {
+            <button type="button" class="btn btn-sm btn-primary"
+                    data-bs-toggle="collapse" data-bs-target="#featuresEdit">
+                <i class="bi bi-pencil"></i> Edit Features
+            </button>
+        }
+    </div>
+
+    <div class="card-body">
+        <div class="d-flex flex-wrap gap-2">
+            @foreach (var module in modules)
+            {
+                var isActive = module.PrivilegeColumn switch
+                {
+                    "read_incometax" => Model.User.ReadIncomeTax,
+                    "read_wht" => Model.User.ReadWht,
+                    "read_stax" => Model.User.ReadStax,
+                    "read_sst" => Model.User.ReadSst,
+                    "read_fed" => Model.User.ReadFed,
+                    "read_customs" => Model.User.ReadCustoms,
+                    "read_company" => Model.User.ReadCompany,
+                    "read_intellectual" => Model.User.ReadIntellectual,
+                    "read_itr" => Model.User.ReadItr,
+                    _ => false
+                };
+
+                <span class="badge @(isActive ? "bg-success" : "bg-secondary") fs-6">
+                    <i class="bi @(isActive ? "bi-check-circle" : "bi-x-circle")"></i> @module.ModuleName
+                </span>
+            }
+        </div>
+    </div>
+
+    @if (canEdit)
+    {
+        <div class="collapse" id="featuresEdit">
+            <div class="card-body border-top">
+                <form method="post" asp-page-handler="SaveFeatures" asp-route-id="@Model.User.UserId">
+                    <div class="row g-2">
+                        @foreach (var module in modules)
+                        {
+                            if (string.IsNullOrEmpty(module.PrivilegeColumn)) continue;
+
+                            var isChecked = Model.Features.TryGetValue(module.PrivilegeColumn, out var value) && value;
+
+                            <div class="col-md-4">
+                                <div class="form-check">
+                                    <input type="checkbox" class="form-check-input"
+                                           id="feature_@module.PrivilegeColumn"
+                                           name="Features[@module.PrivilegeColumn]"
+                                           value="true" checked="@isChecked" />
+                                    <label class="form-check-label" for="feature_@module.PrivilegeColumn">
+                                        @module.ModuleName
+                                    </label>
+                                </div>
+                            </div>
+                        }
+                    </div>
+
+                    <div class="mt-3 d-flex gap-2">
+                        <button type="submit" class="btn btn-primary">
+                            <i class="bi bi-save"></i> Save Features
+                        </button>
+                        <button type="button" class="btn btn-secondary"
+                                data-bs-toggle="collapse" data-bs-target="#featuresEdit">
+                            <i class="bi bi-x-circle"></i> Cancel
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    }
+</div>
+
+@* ===== PROBLEM REPORTS ===== *@
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white">
+        <a class="text-decoration-none text-dark d-flex justify-content-between align-items-center"
+           data-bs-toggle="collapse" href="#userReportsCollapse"
+           role="button" aria-expanded="false" aria-controls="userReportsCollapse">
+            <h5 class="mb-0">
+                <i class="bi bi-exclamation-circle"></i> Problem Reports
+                <span class="badge bg-secondary ms-1">@reports.Count</span>
+            </h5>
+            <i class="bi bi-chevron-down"></i>
+        </a>
+    </div>
+
+    <div id="userReportsCollapse" class="collapse">
+        <div class="table-responsive">
+            <table class="table table-sm table-hover mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>ID</th>
+                        <th>Category</th>
+                        <th>Subject</th>
+                        <th>Status</th>
+                        <th>Created</th>
+                        <th>Replies</th>
+                        <th class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (!reports.Any())
+                    {
+                        <tr>
+                            <td colspan="7" class="text-center text-muted py-3">
+                                No reports submitted by this user.
+                            </td>
+                        </tr>
+                    }
+
+                    @foreach (var r in reports)
+                    {
+                        var badge = r.Status switch
+                        {
+                            "Pending" => "bg-warning text-dark",
+                            "In Progress" => "bg-info text-dark",
+                            "Resolved" => "bg-success",
+                            "Closed" => "bg-secondary",
+                            _ => "bg-secondary"
+                        };
+
+                        <tr>
+                            <td>@r.ReportId</td>
+                            <td>@r.Category</td>
+                            <td>@r.Subject</td>
+                            <td><span class="badge @badge">@r.Status</span></td>
+                            <td>@(r.CreatedDate?.ToString("dd MMM yyyy HH:mm") ?? "-")</td>
+                            <td>@r.ReplyCount</td>
+                            <td class="text-end">
+                                @if (canEdit)
+                                {
+                                    <a asp-page="/Reports/Details" asp-route-id="@r.ReportId"
+                                       class="btn btn-sm btn-outline-primary">
+                                        <i class="bi bi-eye"></i> Open
+                                    </a>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+@* ===== LOGIN HISTORY — Location + Device ===== *@
+<div class="row g-4">
+    <div class="col-12">
+        <div class="card shadow-sm">
+            <div class="card-header bg-white">
+                <a class="text-decoration-none text-dark d-flex justify-content-between align-items-center"
+                   data-bs-toggle="collapse" href="#loginHistoryCollapse"
+                   role="button" aria-expanded="false" aria-controls="loginHistoryCollapse">
+                    <h5 class="mb-0">
+                        <i class="bi bi-clock-history"></i> Login History
+                        <span class="badge bg-secondary ms-1">@loginHistory.Count</span>
+                    </h5>
+                    <i class="bi bi-chevron-down"></i>
+                </a>
             </div>
 
-            <div class="card-body">
-                <dl class="row mb-0">
-                    <dt class="col-sm-4">ID</dt>
-                    <dd class="col-sm-8">@Model.User.UserId</dd>
+            <div id="loginHistoryCollapse" class="collapse">
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Session</th>
+                                <th>Login Time</th>
+                                <th>Logout Time</th>
+                                <th>Active</th>
+                                <th>IP Address</th>
+                                <th>Location</th>
+                                <th>Device</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @if (!loginHistory.Any())
+                            {
+                                <tr>
+                                    <td colspan="7" class="text-center text-muted py-3">No login history.</td>
+                                </tr>
+                            }
 
-                    <dt class="col-sm-4">Full Name</dt>
-                    <dd class="col-sm-8">@Model.User.FirstName</dd>
+                            @foreach (var log in loginHistory)
+                            {
+                                var sid = log.SessionId ?? "";
+                                var shortSid = sid.Length > 8 ? sid[..4] + "…" + sid[^4..] : sid;
 
-                    <dt class="col-sm-4">Username</dt>
-                    <dd class="col-sm-8">@Model.User.UserName</dd>
-
-                    <dt class="col-sm-4">Email</dt>
-                    <dd class="col-sm-8">@Model.User.Email</dd>
-
-                    <dt class="col-sm-4">Phone</dt>
-                    <dd class="col-sm-8">@Model.User.Phone</dd>
-
-                    <dt class="col-sm-4">Company</dt>
-                    <dd class="col-sm-8">@Model.User.CompanyName</dd>
-
-                    <dt class="col-sm-4">Salesperson</dt>
-                    <dd class="col-sm-8">@Model.User.SalespersonName</dd>
-
-                    <dt class="col-sm-4">Account Type</dt>
-                    <dd class="col-sm-8">
-                        <span class="badge @Model.User.AccountTypeBadgeClass">
-                            @Model.User.AccountTypeDisplay
-                        </span>
-                    </dd>
-
-                    <dt class="col-sm-4">Status</dt>
-                    <dd class="col-sm-8">
-                        <span class="badge @(Model.User.UserStatus ? "bg-success" : "bg-danger")">
-                            @Model.User.StatusText
-                        </span>
-                        @if (Model.User.Demo)
-                        {
-                            <span class="badge bg-warning text-dark">Demo</span>
-                        }
-                    </dd>
-
-                    <dt class="col-sm-4">Created</dt>
-                    <dd class="col-sm-8">
-                        @(Model.User.DataEnteredDate?.ToString("dd MMM yyyy HH:mm") ?? "-")
-                    </dd>
-
-                    <dt class="col-sm-4">Expiry</dt>
-                    <dd class="col-sm-8">
-                        @(Model.User.ExpiryDate?.ToString("dd MMM yyyy") ?? "-")
-                    </dd>
-
-                    <dt class="col-sm-4">Disabled On</dt>
-                    <dd class="col-sm-8">
-                        @(Model.User.DisabledDate?.ToString("dd MMM yyyy HH:mm") ?? "-")
-                    </dd>
-
-                    <dt class="col-sm-4">Expected Amount</dt>
-                    <dd class="col-sm-8">
-                        PKR @Model.User.FinalAmount.ToString("N0")
-                    </dd>
-
-                    <dt class="col-sm-4">Paid Amount</dt>
-                    <dd class="col-sm-8">
-                        PKR @Model.User.PaidAmount.ToString("N0")
-                    </dd>
-                </dl>
+                                <tr>
+                                    <td><code>@shortSid</code></td>
+                                    <td>@(log.LoginTime?.ToString("dd MMM yyyy HH:mm") ?? "-")</td>
+                                    <td>@(log.LogoutTime?.ToString("dd MMM yyyy HH:mm") ?? "-")</td>
+                                    <td>
+                                        <span class="badge @(log.IsActive ? "bg-success" : "bg-secondary")">
+                                            @(log.IsActive ? "Yes" : "No")
+                                        </span>
+                                    </td>
+                                    <td>@log.IpAddress</td>
+                                    <td>@(string.IsNullOrWhiteSpace(log.Location) ? "-" : log.Location)</td>
+                                    <td title="@log.UserAgent">
+                                        @(string.IsNullOrWhiteSpace(log.Device) ? "-" : log.Device)
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
             </div>
         </div>
     </div>
 
-    <div class="col-lg-6">
-        <div class="card shadow-sm h-100">
+    @* ===== PASSWORD RESET HISTORY ===== *@
+    <div class="col-12">
+        <div class="card shadow-sm">
             <div class="card-header bg-white">
-                <h5 class="mb-0"><i class="bi bi-list-check"></i> Features / Modules</h5>
+                <a class="text-decoration-none text-dark d-flex justify-content-between align-items-center"
+                   data-bs-toggle="collapse" href="#passwordResetCollapse"
+                   role="button" aria-expanded="false" aria-controls="passwordResetCollapse">
+                    <h5 class="mb-0">
+                        <i class="bi bi-key"></i> Password Reset History
+                        <span class="badge bg-secondary ms-1">@passwordHistory.Count</span>
+                    </h5>
+                    <i class="bi bi-chevron-down"></i>
+                </a>
             </div>
 
-            <div class="card-body">
-                <div class="d-flex flex-wrap gap-2">
-                    @foreach (var module in modules)
-                    {
-                        var isActive = module.PrivilegeColumn switch
-                        {
-                            "read_incometax" => Model.User.ReadIncomeTax,
-                            "read_wht" => Model.User.ReadWht,
-                            "read_stax" => Model.User.ReadStax,
-                            "read_sst" => Model.User.ReadSst,
-                            "read_fed" => Model.User.ReadFed,
-                            "read_customs" => Model.User.ReadCustoms,
-                            "read_company" => Model.User.ReadCompany,
-                            "read_intellectual" => Model.User.ReadIntellectual,
-                            "read_itr" => Model.User.ReadItr,
-                            _ => false
-                        };
+            <div id="passwordResetCollapse" class="collapse">
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>ID</th>
+                                <th>Email</th>
+                                <th>Created</th>
+                                <th>Verified</th>
+                                <th>Failed Attempts</th>
+                                <th>IP Address</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @if (!passwordHistory.Any())
+                            {
+                                <tr>
+                                    <td colspan="7" class="text-center text-muted py-3">No password reset history.</td>
+                                </tr>
+                            }
 
-                        <span class="badge @(isActive ? "bg-success" : "bg-secondary") fs-6">
-                            <i class="bi @(isActive ? "bi-check-circle" : "bi-x-circle")"></i>
-                            @module.ModuleName
-                        </span>
-                    }
+                            @foreach (var log in passwordHistory)
+                            {
+                                <tr>
+                                    <td>@log.Id</td>
+                                    <td>@log.Email</td>
+                                    <td>@(log.CreatedAt?.ToString("dd MMM yyyy HH:mm") ?? "-")</td>
+                                    <td>@(log.VerifiedAt?.ToString("dd MMM yyyy HH:mm") ?? "-")</td>
+                                    <td>@log.FailedAttempts</td>
+                                    <td>@log.IpAddress</td>
+                                    <td>@log.Status</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @* ===== PRINT LOG ===== *@
+    <div class="col-12">
+        <div class="card shadow-sm">
+            <div class="card-header bg-white">
+                <a class="text-decoration-none text-dark d-flex justify-content-between align-items-center"
+                   data-bs-toggle="collapse" href="#printLogCollapse"
+                   role="button" aria-expanded="false" aria-controls="printLogCollapse">
+                    <h5 class="mb-0">
+                        <i class="bi bi-printer"></i> Print Log
+                        <span class="badge bg-secondary ms-1">@printLogs.Count</span>
+                    </h5>
+                    <i class="bi bi-chevron-down"></i>
+                </a>
+            </div>
+
+            <div id="printLogCollapse" class="collapse">
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Log ID</th>
+                                <th>User Name</th>
+                                <th>Print Date</th>
+                                <th>S.No</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @if (!printLogs.Any())
+                            {
+                                <tr>
+                                    <td colspan="4" class="text-center text-muted py-3">No print log entries.</td>
+                                </tr>
+                            }
+
+                            @foreach (var log in printLogs)
+                            {
+                                <tr>
+                                    <td>@log.LogId</td>
+                                    <td>@log.UserName</td>
+                                    <td>@(log.PrintDate?.ToString("dd MMM yyyy HH:mm") ?? "-")</td>
+                                    <td>@log.SNo</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
                 </div>
             </div>
         </div>
     </div>
 </div>
 
-<div class="row g-4 mt-3">
-    <div class="col-12">
-        <div class="card shadow-sm">
-            <div class="card-header bg-white">
-                <h5 class="mb-0">
-                    <i class="bi bi-clock-history"></i> Login History
-                    <span class="badge bg-secondary ms-1">@loginHistory.Count</span>
-                </h5>
-            </div>
+@* ===== RENEW MODAL ===== *@
+@if (canEdit)
+{
+    <div class="modal fade" id="renewModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form method="post" asp-page-handler="Renew" asp-route-id="@Model.User.UserId">
+                    <div class="modal-header">
+                        <h5 class="modal-title">
+                            <i class="bi bi-arrow-repeat"></i> Renew Account — @Model.User.FirstName
+                        </h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
 
-            <div class="table-responsive">
-                <table class="table table-sm table-hover mb-0">
-                    <thead class="table-light">
-                        <tr>
-                            <th>Session ID</th>
-                            <th>Login Time</th>
-                            <th>Logout Time</th>
-                            <th>Active</th>
-                            <th>IP Address</th>
-                            <th>User Agent</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @if (!loginHistory.Any())
-                        {
-                            <tr>
-                                <td colspan="6" class="text-center text-muted py-3">
-                                    No login history.
-                                </td>
-                            </tr>
-                        }
+                    <div class="modal-body">
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">Plan</label>
 
-                        @foreach (var log in loginHistory)
-                        {
-                            <tr>
-                                <td><code>@log.SessionId</code></td>
-                                <td>@(log.LoginTime?.ToString("dd MMM yyyy HH:mm") ?? "-")</td>
-                                <td>@(log.LogoutTime?.ToString("dd MMM yyyy HH:mm") ?? "-")</td>
-                                <td>
-                                    <span class="badge @(log.IsActive ? "bg-success" : "bg-secondary")">
-                                        @(log.IsActive ? "Yes" : "No")
-                                    </span>
-                                </td>
-                                <td>@log.IpAddress</td>
-                                <td>@log.UserAgent</td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio"
+                                       name="durationMonths" value="0" id="planDemo" checked>
+                                <label class="form-check-label" for="planDemo">
+                                    1 Week Trial <span class="badge bg-warning text-dark">Demo</span>
+                                </label>
+                            </div>
 
-    <div class="col-12">
-        <div class="card shadow-sm">
-            <div class="card-header bg-white">
-                <h5 class="mb-0">
-                    <i class="bi bi-key"></i> Password Reset History
-                    <span class="badge bg-secondary ms-1">@passwordHistory.Count</span>
-                </h5>
-            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio"
+                                       name="durationMonths" value="6" id="plan6m">
+                                <label class="form-check-label" for="plan6m">6 Months Access</label>
+                            </div>
 
-            <div class="table-responsive">
-                <table class="table table-sm table-hover mb-0">
-                    <thead class="table-light">
-                        <tr>
-                            <th>ID</th>
-                            <th>Email</th>
-                            <th>Created</th>
-                            <th>Verified</th>
-                            <th>Failed Attempts</th>
-                            <th>IP Address</th>
-                            <th>Status</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @if (!passwordHistory.Any())
-                        {
-                            <tr>
-                                <td colspan="7" class="text-center text-muted py-3">
-                                    No password reset history.
-                                </td>
-                            </tr>
-                        }
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio"
+                                       name="durationMonths" value="12" id="plan12m">
+                                <label class="form-check-label" for="plan12m">1 Year Access</label>
+                            </div>
+                        </div>
 
-                        @foreach (var log in passwordHistory)
-                        {
-                            <tr>
-                                <td>@log.Id</td>
-                                <td>@log.Email</td>
-                                <td>@(log.CreatedAt?.ToString("dd MMM yyyy HH:mm") ?? "-")</td>
-                                <td>@(log.VerifiedAt?.ToString("dd MMM yyyy HH:mm") ?? "-")</td>
-                                <td>@log.FailedAttempts</td>
-                                <td>@log.IpAddress</td>
-                                <td>@log.Status</td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">Renew From</label>
+
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio"
+                                       name="baseDateOption" value="expiry" id="baseExpiry"
+                                       @(Model.User.ExpiryDate.HasValue ? "" : "disabled")>
+                                <label class="form-check-label" for="baseExpiry">
+                                    From last expiry
+                                    <small class="text-muted">
+                                        (@(Model.User.ExpiryDate?.ToString("dd MMM yyyy") ?? "no expiry date"))
+                                    </small>
+                                </label>
+                            </div>
+
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio"
+                                       name="baseDateOption" value="today" id="baseToday" checked>
+                                <label class="form-check-label" for="baseToday">
+                                    From today
+                                    <small class="text-muted">(@DateTime.Today.ToString("dd MMM yyyy"))</small>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">Expected Amount (PKR)</label>
+                            <input type="number" name="finalAmount" class="form-control"
+                                   step="0.01" min="0" value="@Model.User.FinalAmount.ToString("0.##")" required>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">Paid Amount (PKR)</label>
+                            <input type="number" name="paidAmount" class="form-control"
+                                   step="0.01" min="0" value="@Model.User.PaidAmount.ToString("0.##")" required>
+                        </div>
+
+                        <div class="alert alert-info mb-0">
+                            New expiry: <strong id="previewExpiry">-</strong>
+                        </div>
+                    </div>
+
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-primary">
+                            <i class="bi bi-check-circle"></i> Confirm Renewal
+                        </button>
+                    </div>
+                </form>
             </div>
         </div>
     </div>
 
-    <div class="col-12">
-        <div class="card shadow-sm">
-            <div class="card-header bg-white">
-                <h5 class="mb-0">
-                    <i class="bi bi-printer"></i> Print Log
-                    <span class="badge bg-secondary ms-1">@printLogs.Count</span>
-                </h5>
-            </div>
+    <script>
+        (function () {
+            const existingExpiry = '@(Model.User.ExpiryDate?.ToString("yyyy-MM-dd") ?? "")';
+            const today = '@DateTime.Today.ToString("yyyy-MM-dd")';
 
-            <div class="table-responsive">
-                <table class="table table-sm table-hover mb-0">
-                    <thead class="table-light">
-                        <tr>
-                            <th>Log ID</th>
-                            <th>User Name</th>
-                            <th>Print Date</th>
-                            <th>S.No</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @if (!printLogs.Any())
-                        {
-                            <tr>
-                                <td colspan="4" class="text-center text-muted py-3">
-                                    No print log entries.
-                                </td>
-                            </tr>
-                        }
+            function formatDate(d) {
+                return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+            }
+            function addDays(date, days) {
+                const d = new Date(date); d.setDate(d.getDate() + days); return d;
+            }
+            function addMonths(date, months) {
+                const d = new Date(date); d.setMonth(d.getMonth() + months); return d;
+            }
 
-                        @foreach (var log in printLogs)
-                        {
-                            <tr>
-                                <td>@log.LogId</td>
-                                <td>@log.UserName</td>
-                                <td>@(log.PrintDate?.ToString("dd MMM yyyy HH:mm") ?? "-")</td>
-                                <td>@log.SNo</td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    </div>
-</div>
+            function updatePreview() {
+                const plan = document.querySelector('input[name="durationMonths"]:checked')?.value ?? '0';
+                const baseOption = document.querySelector('input[name="baseDateOption"]:checked')?.value ?? 'today';
+
+                let base = new Date(today);
+                if (baseOption === 'expiry' && existingExpiry) base = new Date(existingExpiry);
+
+                const newExpiry = plan === '0' ? addDays(base, 7) : addMonths(base, parseInt(plan, 10));
+                document.getElementById('previewExpiry').textContent = formatDate(newExpiry);
+            }
+
+            document.querySelectorAll('input[name="durationMonths"], input[name="baseDateOption"]')
+                .forEach(el => el.addEventListener('change', updatePreview));
+
+            updatePreview();
+        })();
+    </script>
+}

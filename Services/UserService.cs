@@ -502,6 +502,35 @@ public class UserService : IUserService
             using var tx = conn.BeginTransaction();
             try
             {
+                // 1) Replies belonging to this user's reports
+                using (var cmd = new SqlCommand(@"
+                DELETE pr
+                FROM [um_v2.1].[dbo].[tbl_problem_replies] pr
+                INNER JOIN [um_v2.1].[dbo].[tbl_problem_reports] r
+                    ON pr.report_id = r.report_id
+                WHERE r.user_id = @UserId", conn, tx))
+                {
+                    cmd.Parameters.AddWithValue("@UserId", userId);
+                    await cmd.ExecuteNonQueryAsync();
+                }
+
+                // 2) Reports
+                using (var cmd = new SqlCommand(
+                    "DELETE FROM [um_v2.1].[dbo].[tbl_problem_reports] WHERE user_id = @UserId", conn, tx))
+                {
+                    cmd.Parameters.AddWithValue("@UserId", userId);
+                    await cmd.ExecuteNonQueryAsync();
+                }
+
+                // 3) Password reset logs
+                using (var cmd = new SqlCommand(
+                    "DELETE FROM [um_v2.1].[dbo].[tbl_um_password_reset_log] WHERE user_id_fk = @UserId", conn, tx))
+                {
+                    cmd.Parameters.AddWithValue("@UserId", userId);
+                    await cmd.ExecuteNonQueryAsync();
+                }
+
+                // 4) Log + privileges
                 foreach (var table in new[] { "tbl_um_log", "tbl_um_privilege" })
                 {
                     using var cmd = new SqlCommand(
@@ -510,6 +539,7 @@ public class UserService : IUserService
                     await cmd.ExecuteNonQueryAsync();
                 }
 
+                // 5) Sessions (FK is user_id_pk)
                 using (var cmd = new SqlCommand(
                     "DELETE FROM [um_v2.1].[dbo].[tbl_um_user_session] WHERE user_id_pk = @UserId", conn, tx))
                 {
@@ -517,6 +547,7 @@ public class UserService : IUserService
                     await cmd.ExecuteNonQueryAsync();
                 }
 
+                // 6) The user
                 using (var cmd = new SqlCommand(
                     "DELETE FROM [um_v2.1].[dbo].[tbl_um_user] WHERE user_id_pk = @UserId", conn, tx))
                 {
@@ -642,10 +673,11 @@ public class UserService : IUserService
             using var conn = new SqlConnection(_mainConnectionString);
             await conn.OpenAsync();
 
-            var expiryDate = isDemo
-                ? baseDate.AddDays(7)
-                : baseDate.AddMonths(durationMonths);
+            var expiryDate = isDemo ? baseDate.AddDays(7) : baseDate.AddMonths(durationMonths);
 
+            // When converting a demo to a paid plan, data_entered_date must be set —
+            // otherwise the account is excluded from "Current" (requires it) and
+            // from "UnusedDemos" (requires demo = 1), so it vanishes from the UI.
             const string query = @"
             UPDATE [um_v2.1].[dbo].[tbl_um_user] SET
                 user_status = 1,
@@ -654,6 +686,9 @@ public class UserService : IUserService
                 disabled_date = NULL,
                 finalAmount = @Final,
                 paid_amount = @Paid,
+                data_entered_date = CASE WHEN @IsDemo = 1
+                                         THEN data_entered_date
+                                         ELSE ISNULL(data_entered_date, GETDATE()) END,
                 data_modified_date = GETDATE()
             WHERE user_id_pk = @UserId";
 
